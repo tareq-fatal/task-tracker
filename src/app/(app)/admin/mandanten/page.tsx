@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireTenant } from "@/lib/tenant";
 import { can } from "@/lib/roles";
@@ -6,6 +5,7 @@ import { getDictionary } from "@/lib/i18n";
 import { getActiveLocale } from "@/lib/locale";
 import { getTenants } from "@/actions/tenants";
 import { TenantWizard } from "@/components/tenant-wizard";
+import { OpenTenantButton } from "@/components/open-tenant-button";
 import { DeleteTenantButton } from "@/components/delete-tenant-button";
 import { RenameTenantButton } from "@/components/rename-tenant-button";
 import { TenantFeatureToggles } from "@/components/tenant-feature-toggles";
@@ -44,9 +44,7 @@ export default async function TenantsPage() {
               <span><b className="text-foreground">{tn.leads}</b> {t["tenants.leads"]}</span>
             </span>
             {tn.id !== active.id && (
-              <Link href={`/t/${tn.slug}`} prefetch={false} className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-secondary">
-                {t["tenants.open"]}
-              </Link>
+              <OpenTenantButton slug={tn.slug} label={t["tenants.open"]} />
             )}
             <TenantFeatureToggles
               tenantId={tn.id}

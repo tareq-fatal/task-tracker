@@ -50,3 +50,47 @@ test("super-admin can switch tenants and sees that tenant's data", async ({
   await page.goto("/admin/tasks?q=Radar-Kalibrierung");
   await expect(page.getByText("Radar-Kalibrierung Pier 3")).toHaveCount(0);
 });
+
+// TOF-0978: „Öffnen“ in der Mandanten-Übersicht war ein <Link> auf /t/{slug}.
+// Die Client-Navigation setzte das Cookie, ließ aber Kopfzeile und Router-Cache
+// auf dem alten Mandanten stehen — ein kurz zuvor (zu Recht) mit 404
+// beantworteter Aufgaben-Link blieb danach 404.
+test("Mandanten-Übersicht: Öffnen wechselt vollständig (Kopfzeile + Cache)", async ({
+  page,
+}) => {
+  await login(page, "admin", "Admin-2026!", "de");
+
+  // Aufgabe im Mandanten Marine merken
+  await page.goto("/t/marine");
+  await page.goto("/admin/tasks?q=Radar-Kalibrierung");
+  const href = await page
+    .getByRole("link", { name: "Radar-Kalibrierung Pier 3" })
+    .first()
+    .getAttribute("href");
+  expect(href).toMatch(/^\/tasks\//);
+
+  // Ausgangslage: Objektus aktiv; der Marine-Link ist dort 404 (so gewollt)
+  await page.goto("/t/objektus");
+  await page.goto(href!);
+  await expect(page.getByText("This page could not be found")).toBeVisible();
+
+  // Über die App (Client-Navigation) zur Übersicht und Marine öffnen
+  await page.locator('a[href="/admin/mandanten"]').first().click();
+  await page.waitForURL("**/admin/mandanten");
+  await page
+    .getByTestId("tenant-row")
+    .filter({ hasText: "/marine" })
+    .getByTestId("tenant-open")
+    .click();
+
+  // Gültige Seite (Startseite), Kopfzeile zeigt den neuen Mandanten
+  await expect(page).toHaveURL("/");
+  await expect(page.getByText("This page could not be found")).toHaveCount(0);
+  await expect(
+    page.getByTitle("Mandant wechseln").filter({ hasText: "Marine (Coast Shield)" }).first()
+  ).toBeVisible();
+
+  // Dieselbe Aufgabe per Client-Navigation: jetzt erreichbar, kein 404 aus dem Cache
+  await page.evaluate((h) => (window as any).next.router.push(h), href!);
+  await expect(page.getByRole("heading", { name: "Radar-Kalibrierung Pier 3" })).toBeVisible();
+});
