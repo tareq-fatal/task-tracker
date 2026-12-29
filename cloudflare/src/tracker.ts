@@ -110,8 +110,15 @@ export class Tracker extends DurableObject<Env> {
       if (rest) headers.set("cookie", rest);
       else headers.delete("cookie");
     }
+    const send = () => this.app(new Request(req, { headers }));
     try {
-      const res = await this.app(new Request(req, { headers }));
+      const res = await send().catch((err) => {
+        // Ist nur die Verbindung gerissen, darf Lesen noch einmal fragen. Schreiben nicht:
+        // Vielleicht kam es an.
+        if (!reading || !this.box.running) throw err;
+        console.warn(`Neuer Versuch: ${req.method} ${new URL(req.url).pathname}: ${err}`);
+        return send();
+      });
       await this.learn(res, session);
       return res;
     } catch (err) {
@@ -367,6 +374,9 @@ export class Tracker extends DurableObject<Env> {
       UPLOAD_REMOTE_URL: `http://${STORAGE_HOST}/anhaenge`,
       COOKIE_SECURE: "true",
       DEFAULT_LOCALE: "de",
+      TZ: "Europe/Berlin", // Uhrzeiten, die der Server schreibt
+      // Node trennt ruhende Verbindungen sonst nach 5 Sekunden, genau wie die Gegenseite.
+      KEEP_ALIVE_TIMEOUT: "65000",
       TT_ONPREM: "1", // kein Verweis auf die Android-App, die zu einem anderen Server gehört
     };
   }

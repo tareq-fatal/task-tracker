@@ -285,6 +285,32 @@ async function run() {
     assert.ok(body.equals(PNG));
   });
 
+  await step("Viele Anfragen hintereinander und zugleich", async () => {
+    const cookie = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+    const etag = (await get("/logo.svg")).headers.get("etag");
+    const retries = () => log.match(/Neuer Versuch/g)?.length ?? 0;
+    const notes = [];
+    const round = async (name, count, width, headersOf) => {
+      const before = retries();
+      const seen = {};
+      for (let i = 0; i < count; i += width) {
+        const batch = Array.from({ length: width }, async (_, k) => {
+          const res = await get(headersOf(i + k)[0], { headers: headersOf(i + k)[1] });
+          await res.arrayBuffer();
+          seen[res.status] = (seen[res.status] ?? 0) + 1;
+        });
+        await Promise.all(batch);
+      }
+      await sleep(300);
+      notes.push(`${name}: ${JSON.stringify(seen)}, neue Versuche ${retries() - before}`);
+    };
+    await round("Datei einzeln", 60, 1, () => ["/logo.svg", {}]);
+    await round("Datei mit Rückfrage", 60, 1, (i) => ["/logo.svg", i % 2 ? { "if-none-match": etag } : {}]);
+    await round("Seiten zugleich", 60, 10, () => ["/list", { cookie, rsc: "1" }]);
+    await round("gemischt zugleich", 60, 10, (i) => (i % 2 ? ["/logo.svg", { "if-none-match": etag }] : ["/list", { cookie, rsc: "1" }]));
+    return `\n    ${notes.join("\n    ")}\n   `;
+  });
+
   await step("Speicherbedarf", async () => {
     const id = container();
     const read = (file) => sh("docker", "exec", id, "sh", "-c", `cat ${file} 2>/dev/null || echo 0`);
