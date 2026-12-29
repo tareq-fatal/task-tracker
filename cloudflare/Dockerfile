@@ -5,8 +5,8 @@
 FROM task-tracker:basis
 
 USER root
-# Der Client muss mindestens so neu sein wie die Datenbank (Neon: Postgres 17).
-RUN apk add --no-cache ca-certificates postgresql17-client
+# pg_dump muss mindestens so neu sein wie die Datenbank. Neon legt neue mit Postgres 18 an.
+RUN apk add --no-cache ca-certificates postgresql19-client
 COPY cloudflare/container/ deployment/task-tracker-usb/lib/bootstrap-admin.cjs /app/cloudflare/
 # Eigene Zertifizierungsstelle, nur beim Prüf-Lauf mit seiner Wegwerf-Datenbank.
 RUN if ls /app/cloudflare/*.crt >/dev/null 2>&1; then \

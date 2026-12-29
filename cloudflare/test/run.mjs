@@ -66,7 +66,7 @@ function certificates() {
 function startDatabase(certs) {
   sh("docker", "run", "-d", "--name", "pruef-db", "-p", "5432:5432", "-v", `${certs}:/z:ro`,
     "-e", "POSTGRES_USER=tracker", "-e", `POSTGRES_PASSWORD=${DB_PASSWORD}`, "-e", "POSTGRES_DB=tracker",
-    "--entrypoint", "bash", "postgres:17", "-c",
+    "--entrypoint", "bash", "postgres:18", "-c",
     "install -o postgres -m 600 /z/server.key /srv/server.key && install -o postgres /z/server.crt /srv/server.crt && " +
       "exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/srv/server.crt -c ssl_key_file=/srv/server.key");
 }
@@ -326,13 +326,17 @@ async function run() {
       const dots = paint.createImageData(4000, 3000);
       for (let i = 0; i < dots.data.length; i++) dots.data[i] = i % 4 === 3 ? 255 : Math.random() * 90 + 80;
       paint.putImageData(dots, 0, 0);
-      const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.4 })).arrayBuffer());
+      let blob;
+      for (let quality = 0.4; !(blob?.size > 3e6) && quality < 1; quality += 0.05) {
+        blob = await canvas.convertToBlob({ type: "image/jpeg", quality });
+      }
+      const bytes = new Uint8Array(await blob.arrayBuffer());
       let text = "";
       for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
       return btoa(text);
     });
     const bytes = Buffer.from(photo, "base64");
-    assert.ok(bytes.length > 2e6 && bytes.length < 6e6, `Foto hat ${bytes.length} Byte`);
+    assert.ok(bytes.length > 3e6 && bytes.length < 5.9e6, `Foto hat ${bytes.length} Byte`);
     await page.locator("input[type=file]").first().setInputFiles({ name: "foto.jpg", mimeType: "image/jpeg", buffer: bytes });
     await page.getByText("foto.jpg").first().waitFor();
 
