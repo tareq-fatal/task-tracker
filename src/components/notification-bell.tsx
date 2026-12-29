@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { notifVisual } from "@/lib/notif-visual";
 import { useT } from "@/components/i18n-provider";
 import type { Locale } from "@/lib/enums";
+import { pollAllowed } from "@/lib/poll-idle";
 import { TooltipHelp } from "@/components/ui/tooltip";
 import { SkeletonScreen, SkeletonRows } from "@/components/skeleton";
 import {
@@ -73,7 +74,7 @@ export function NotificationBell() {
   // #10 — near-realtime: 30s poll + instant catch-up on tab focus / re-visibility
   useEffect(() => {
     refresh();
-    const id = setInterval(refresh, 30000);
+    const id = setInterval(() => pollAllowed() && refresh(), 30000);
     const onFocus = () => refresh();
     const onVisible = () => {
       if (document.visibilityState === "visible") refresh();

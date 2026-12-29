@@ -11,6 +11,7 @@ import {
   stopTimerAction,
   type RunningEntry,
 } from "@/actions/time";
+import { pollAllowed } from "@/lib/poll-idle";
 import { useT } from "@/components/i18n-provider";
 import { useToast } from "@/components/toast";
 
@@ -93,7 +94,7 @@ export function RunningTimer() {
     const onActivity = () => {
       lastActivityRef.current = Date.now();
     };
-    const poll = setInterval(safeLoad, 30000);
+    const poll = setInterval(() => pollAllowed() && safeLoad(), 30000);
     const tick = setInterval(() => force((x) => x + 1), 1000);
     const watchdog = setInterval(() => void checkRef.current(), 3000);
     // start/stop from anywhere broadcasts this so the header updates instantly
