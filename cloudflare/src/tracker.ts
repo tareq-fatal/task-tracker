@@ -31,8 +31,12 @@ const DAY = 24 * 60 * MINUTE;
 const PORT = 3000;
 /** Unter diesem Namen erreicht der Container die Ablage (storage.ts), sonst niemand. */
 const STORAGE_HOST = "ablage.intern";
-/** Abgerechnet werden Speicher und Platte je wacher Stunde, Rechenzeit nur bei Arbeit. */
-const SIZE = { vcpu: 1, memoryMib: 1024, diskMb: 4000 };
+/**
+ * Abgerechnet werden Speicher und Platte je wacher Stunde, Rechenzeit nur bei Arbeit. Der
+ * Prüf-Lauf kommt mit 400 MiB aus, das Abbild braucht rund 450 MB Platte. Nähme Cloudflare
+ * die eigene Größe eines Tages nicht mehr an: "basic" (1 GiB, 4 GB, doppelt so teuer).
+ */
+const SIZE = { vcpu: 1, memoryMib: 512, diskMb: 2000 };
 /** Wer nicht angemeldet ist, hält den Container höchstens so lange wach. */
 const ANONYMOUS_MINUTES = 3;
 /** = SESSION_DAYS in ../../src/lib/auth.ts */
@@ -278,7 +282,7 @@ export class Tracker extends DurableObject<Env> {
       const res = await this.box
         .getTcpPort(PORT)
         .fetch("http://tracker/robots.txt", { signal: AbortSignal.timeout(3 * SECOND) });
-      await res.body?.cancel();
+      await res.arrayBuffer(); // ganz lesen, sonst reißt die Verbindung für die nächste Anfrage
       return res.ok;
     } catch {
       return false;
@@ -332,7 +336,7 @@ export class Tracker extends DurableObject<Env> {
         headers: { "x-sync-secret": this.secrets.cron },
       })
     );
-    await res.body?.cancel();
+    await res.arrayBuffer();
     if (!res.ok) console.error(`Zeitaufgabe ${name}: ${res.status}`);
   }
 

@@ -108,6 +108,7 @@ test("Kopfzeilen, denen die App vertraut, kommen nur vom Pförtner", () => {
     "x-tracker-area": "asset",
     "cf-connecting-ip": "6.6.6.6",
     "accept-encoding": "gzip",
+    "if-none-match": "abc",
     cookie: "tt_locale=de",
     "next-action": "abc",
   });

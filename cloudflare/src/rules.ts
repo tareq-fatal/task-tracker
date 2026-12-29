@@ -69,15 +69,19 @@ export function wantsPage(req: Request): boolean {
 
 /**
  * Kopfzeilen, denen App oder Next.js vertrauen. Von außen kommen sie nie herein, die
- * richtigen Werte setzt der Pförtner selbst. accept-encoding fällt weg, weil Cloudflare
- * am Rand komprimiert, das muss der Container nicht auch noch tun.
+ * richtigen Werte setzt der Pförtner selbst.
  */
-const DROPPED =
-  /^(?:x-forwarded-.*|forwarded|x-real-ip|x-client-ip|true-client-ip|x-middleware-.*|x-invoke-.*|x-matched-path|x-now-.*|x-vercel-.*|x-sync-secret|x-wall-token|x-telegram-.*|x-tracker-.*|cf-.*|cdn-loop|accept-encoding)$/i;
+const TRUSTED =
+  /^(?:x-forwarded-.*|forwarded|x-real-ip|x-client-ip|true-client-ip|x-middleware-.*|x-invoke-.*|x-matched-path|x-now-.*|x-vercel-.*|x-sync-secret|x-wall-token|x-telegram-.*|x-tracker-.*|cf-.*|cdn-loop)$/i;
+/**
+ * Was der Container nicht zu wissen braucht: Komprimieren tut Cloudflare am Rand, und auf
+ * „hat sich etwas geändert?“ antwortet er so, dass danach die Verbindung reißt.
+ */
+const NEEDLESS = /^(?:accept-encoding|if-none-match|if-modified-since)$/i;
 
 export function innerHeaders(outer: Headers, url: URL, ip: string, area: Area): Headers {
   const headers = new Headers(outer);
-  for (const name of [...headers.keys()]) if (DROPPED.test(name)) headers.delete(name);
+  for (const name of [...headers.keys()]) if (TRUSTED.test(name) || NEEDLESS.test(name)) headers.delete(name);
   headers.set("x-forwarded-for", ip);
   headers.set("x-forwarded-host", url.host);
   headers.set("x-forwarded-proto", url.protocol.slice(0, -1));

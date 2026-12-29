@@ -104,7 +104,11 @@ function container() {
   return "";
 }
 
-/** Schreibt mit, was die Container des Trackers ausgeben. wrangler dev zeigt das nicht. */
+/**
+ * Schreibt mit, was die Container des Trackers ausgeben, denn wrangler dev zeigt das nicht.
+ * Es begrenzt auch den Speicher nicht, also tun wir das: 512 MiB sind es live, davon
+ * braucht dort das Betriebssystem etwas.
+ */
 let boxLog = "";
 const followed = new Set();
 const follower = setInterval(() => {
@@ -115,6 +119,7 @@ const follower = setInterval(() => {
     for (const id of ids.split("\n").filter((id) => id && !followed.has(id))) {
       followed.add(id);
       if (!isTracker(id)) continue;
+      spawn("docker", ["update", "--memory", "400m", "--memory-swap", "400m", id], { stdio: "ignore" });
       const logs = spawn("docker", ["logs", "-f", id], { stdio: ["ignore", "pipe", "pipe"] });
       for (const stream of [logs.stdout, logs.stderr]) stream.on("data", (part) => (boxLog += `${id.slice(0, 6)} ${part}`));
     }
@@ -287,7 +292,8 @@ async function run() {
 
   await step("Viele Anfragen hintereinander und zugleich", async () => {
     const cookie = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
-    const etag = (await get("/logo.svg")).headers.get("etag");
+    const since = (await get("/logo.svg")).headers.get("last-modified");
+    assert.ok(since);
     const retries = () => log.match(/Neuer Versuch/g)?.length ?? 0;
     const notes = [];
     const round = async (name, count, width, headersOf) => {
@@ -305,18 +311,54 @@ async function run() {
       notes.push(`${name}: ${JSON.stringify(seen)}, neue Versuche ${retries() - before}`);
     };
     await round("Datei einzeln", 60, 1, () => ["/logo.svg", {}]);
-    await round("Datei mit Rückfrage", 60, 1, (i) => ["/logo.svg", i % 2 ? { "if-none-match": etag } : {}]);
+    await round("Datei mit Rückfrage", 60, 1, (i) => ["/logo.svg", i % 2 ? { "if-modified-since": since } : {}]);
     await round("Seiten zugleich", 60, 10, () => ["/list", { cookie, rsc: "1" }]);
-    await round("gemischt zugleich", 60, 10, (i) => (i % 2 ? ["/logo.svg", { "if-none-match": etag }] : ["/list", { cookie, rsc: "1" }]));
+    await round("gemischt zugleich", 60, 10, (i) => (i % 2 ? ["/logo.svg", { "if-modified-since": since }] : ["/list", { cookie, rsc: "1" }]));
     return `\n    ${notes.join("\n    ")}\n   `;
   });
 
-  await step("Speicherbedarf", async () => {
+  await step("Großes Foto, 900 Aufgaben als Excel und PDF, mit 400 MiB Speicher", async () => {
     const id = container();
-    const read = (file) => sh("docker", "exec", id, "sh", "-c", `cat ${file} 2>/dev/null || echo 0`);
-    const peak = Number(read("/sys/fs/cgroup/memory.peak"));
+    assert.equal(sh("docker", "inspect", "-f", "{{.HostConfig.Memory}}", id), String(400 * 1024 * 1024));
+    const photo = await page.evaluate(async () => {
+      const canvas = new OffscreenCanvas(4000, 3000);
+      const paint = canvas.getContext("2d");
+      const dots = paint.createImageData(4000, 3000);
+      for (let i = 0; i < dots.data.length; i++) dots.data[i] = i % 4 === 3 ? 255 : Math.random() * 90 + 80;
+      paint.putImageData(dots, 0, 0);
+      const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.4 })).arrayBuffer());
+      let text = "";
+      for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      return btoa(text);
+    });
+    const bytes = Buffer.from(photo, "base64");
+    assert.ok(bytes.length > 2e6 && bytes.length < 6e6, `Foto hat ${bytes.length} Byte`);
+    await page.locator("input[type=file]").first().setInputFiles({ name: "foto.jpg", mimeType: "image/jpeg", buffer: bytes });
+    await page.getByText("foto.jpg").first().waitFor();
+
+    sql(`INSERT INTO "Task" SELECT (json_populate_record(t, json_build_object('id', 'masse-' || n, 'title', 'Aufgabe Nummer ' || n))).*
+         FROM "Task" t, generate_series(1, 900) n WHERE t.title = '${TITLE}'`);
+    for (const kind of ["tasks-excel", "kanban-pdf", "activity-pdf"]) {
+      const asked = await page.request.post(`${BASE}/api/export`, { data: { kind, locale: "de" } });
+      assert.ok([200, 202].includes(asked.status()), `${kind}: ${asked.status()}`);
+      if (asked.status() === 200) continue;
+      const { statusUrl } = await asked.json();
+      const job = await until(kind, async () => {
+        const state = await (await page.request.get(BASE + statusUrl)).json();
+        assert.notEqual(state.status, "failed", state.error);
+        return state.status === "done" && state;
+      });
+      const file = await page.request.get(BASE + job.downloadUrl);
+      assert.equal(file.status(), 200);
+      assert.equal((await file.body()).length, job.sizeBytes);
+    }
+    sql(`DELETE FROM "Task" WHERE id LIKE 'masse-%'`);
+
+    const read = (file) => sh("docker", "exec", id, "sh", "-c", `cat /sys/fs/cgroup/${file}`);
+    assert.match(read("memory.events"), /^oom_kill 0$/m);
     const size = sh("docker", "image", "inspect", "-f", "{{.Size}}", sh("docker", "inspect", "-f", "{{.Image}}", id));
-    return `Spitze ${Math.round(peak / 1048576)} MiB, Abbild ${Math.round(Number(size) / 1e6)} MB, ${sh("docker", "stats", "--no-stream", "--format", "{{.MemUsage}} {{.CPUPerc}}", id)}`;
+    const anon = /^anon (\d+)$/m.exec(read("memory.stat"))[1];
+    return `Foto ${(bytes.length / 1e6).toFixed(1)} MB; Spitze ${Math.round(Number(read("memory.peak")) / 1048576)} MiB, danach ${Math.round(Number(anon) / 1048576)} MiB; Abbild ${Math.round(Number(size) / 1e6)} MB`;
   });
 
   await step("Niemand da: Er schläft von selbst ein", async () => {
@@ -337,6 +379,10 @@ async function run() {
     await page.getByRole("heading", { name: "Der Tracker wacht auf" }).waitFor();
     await page.getByRole("heading", { name: TITLE }).waitFor({ timeout: 60_000 });
     return `nach ${((Date.now() - start) / 1000).toFixed(1)} s zu sehen; Container: ${log.match(/wach nach \d+ ms/g)?.join(", ")}`;
+  });
+
+  await step("Keine Verbindung ist gerissen, außer als wir den Container getötet haben", async () => {
+    assert.equal(log.match(/closed unexpectedly/g), null);
   });
 
   await step("Zurück zur Sicherung von heute", async () => {
