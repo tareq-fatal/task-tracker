@@ -186,8 +186,8 @@ export class Tracker extends DurableObject<Env> {
     if (this.ready && this.box.running) return Promise.resolve();
     if (!this.booting) {
       this.booting = this.boot().finally(() => (this.booting = undefined));
-      this.booting.catch(() => undefined); // Der Fehler steht schon im Protokoll.
-      this.ctx.waitUntil(this.booting);
+      // Läuft zu Ende, auch wenn der Besucher geht. Der Fehler steht schon im Protokoll.
+      this.ctx.waitUntil(this.booting.catch(() => undefined));
     }
     return this.booting;
   }
@@ -202,6 +202,7 @@ export class Tracker extends DurableObject<Env> {
     try {
       if (this.box.running) await this.box.destroy();
       const mode = this.kv.get("prepared") === STAND ? "app" : RESTORE ? "restore" : "prepare";
+      console.log(`Start (${mode})`);
       const begin = Date.now();
       await this.start(mode);
       await this.untilAnswering(mode === "app" ? MINUTE : 10 * MINUTE);

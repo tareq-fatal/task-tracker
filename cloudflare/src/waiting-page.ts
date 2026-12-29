@@ -80,14 +80,15 @@ export function waitingPage(headers: Headers): Response {
 <body>
 <main>
   <div class="ring" id="ring"></div>
-  <h1>${t.title}</h1>
+  <h1 id="title">${t.title}</h1>
   <p id="text" role="status">${t.wait}</p>
   <noscript><p>${t.noscript}</p></noscript>
   <a href="" id="again" hidden>${t.again}</a>
 </main>
 <script nonce="${nonce}">
   const texts = ${JSON.stringify({ long: t.long, failed: t.failed, database: t.database })};
-  const show = (text) => { document.getElementById("text").textContent = text; };
+  const at = (id) => document.getElementById(id);
+  const show = (text) => { at("text").textContent = text; };
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
   (async () => {
     const start = Date.now();
@@ -96,13 +97,17 @@ export function waitingPage(headers: Headers): Response {
         const res = await fetch("/_tracker/wake", { method: "POST" });
         const state = await res.json();
         if (state.ready) return location.reload();
-        if (state.reason) { show(state.reason === "failed" ? texts.failed : texts.database); break; }
+        if (state.reason) {
+          at("title").hidden = true;
+          show(state.reason === "failed" ? texts.failed : texts.database);
+          break;
+        }
       } catch {}
       if (Date.now() - start > 15000) show(texts.long);
       await pause(1500);
     }
-    document.getElementById("ring").hidden = true;
-    document.getElementById("again").hidden = false;
+    at("ring").hidden = true;
+    at("again").hidden = false;
   })();
 </script>
 </body>

@@ -103,6 +103,23 @@ function container() {
   return "";
 }
 
+/** Schreibt mit, was die Container des Trackers ausgeben. wrangler dev zeigt das nicht. */
+let boxLog = "";
+const followed = new Set();
+const follower = setInterval(() => {
+  const list = spawn("docker", ["ps", "-aq", "--no-trunc"], { stdio: ["ignore", "pipe", "ignore"] });
+  let ids = "";
+  list.stdout.on("data", (part) => (ids += part));
+  list.on("close", () => {
+    for (const id of ids.split("\n").filter((id) => id && !followed.has(id))) {
+      followed.add(id);
+      if (!sh("docker", "inspect", "-f", "{{json .Config.Entrypoint}}", id).includes("/app/cloudflare/start.sh")) continue;
+      const logs = spawn("docker", ["logs", "-f", id], { stdio: ["ignore", "pipe", "pipe"] });
+      for (const stream of [logs.stdout, logs.stderr]) stream.on("data", (part) => (boxLog += `${id.slice(0, 6)} ${part}`));
+    }
+  });
+}, 200);
+
 const get = (address, init = {}) => fetch(BASE + address, { redirect: "manual", ...init });
 
 // ── Der Lauf ──────────────────────────────────────────────────────────────────
@@ -208,6 +225,7 @@ async function run() {
     await sleep(1500);
     await page.goto(BASE);
     await page.locator('input[name="password"]').waitFor({ timeout: 60_000 });
+    assert.match(log, /Start \(app\)/, "nur aufwachen, nicht noch einmal vorbereiten");
   });
 
   await step("Mit dem Startpasswort anmelden", async () => {
@@ -282,7 +300,7 @@ async function run() {
   await step("Täglicher Lauf weckt ihn, sichert und lässt ihn wieder schlafen", async () => {
     const res = await get("/__scheduled?cron=10+4+*+*+*");
     assert.equal(res.status, 200, await res.text());
-    assert.match(log, new RegExp(`gesichert: ${TODAY}`));
+    assert.match(log, new RegExp(`gesichert: ${TODAY},`));
     await until("Container schläft wieder", () => !container(), 30_000);
   });
 
@@ -301,8 +319,7 @@ async function run() {
     await startWorker({ STAND: "pruefung-2", RESTORE: TODAY });
     await page.goto(taskUrl);
     await page.getByRole("heading", { name: TITLE }).waitFor({ timeout: 300_000 });
-    assert.match(log, new RegExp(`gesichert: ${TODAY}.*-vor-dem-ausliefern`));
-    assert.match(log, new RegExp(`zurückgespielt: ${TODAY}`));
+    assert.match(boxLog, new RegExp(`gesichert: ${TODAY}.*-vor-dem-ausliefern.*zurückgespielt: ${TODAY}`, "s"));
     assert.ok((await attachment()).body.equals(PNG));
     await shot("6-zurueckgespielt");
   });
@@ -333,8 +350,11 @@ try {
   console.log("SCHLECHT");
   console.error(err);
   if (page) await shot("fehler").catch(() => undefined);
-  console.error(`Letzte Zeilen des Workers:\n${log.split("\n").slice(-60).join("\n")}`);
+  console.error(`Letzte Zeilen des Workers:\n${log.split("\n").filter((line) => !line.includes("/_next/static/")).slice(-50).join("\n")}`);
+  console.error(`Ausgaben der Container:\n${boxLog}`);
 } finally {
+  clearInterval(follower);
+  writeFileSync(path.join(out, "container.log"), boxLog);
   await browser?.close();
   await stopWorker();
   sh("docker", "rm", "-f", "pruef-db");
