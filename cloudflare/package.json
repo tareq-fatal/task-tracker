@@ -6,6 +6,8 @@
     "test": "node --test test/rules.test.ts test/backup.test.mjs",
     "types": "tsc -p .",
     "image": "docker build --build-arg NODE_IMAGE=node:22-alpine --build-arg TT_ONPREM_IMAGE=1 --build-arg NEXT_PUBLIC_APP_URL=https://tracker.tarekfatal.com -t task-tracker:basis ..",
+    "image:cloudflare": "docker build -f Dockerfile -t task-tracker:cloudflare ..",
+    "datenbank": "node test/database.mjs task-tracker:cloudflare",
     "pruefen": "node test/run.mjs"
   },
   "devDependencies": {

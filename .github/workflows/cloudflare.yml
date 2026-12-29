@@ -138,6 +138,12 @@ jobs:
         if: inputs.aufgabe == 'ausliefern'
         run: npm run image
 
+      - name: Antwortet die Datenbank?
+        if: inputs.aufgabe == 'ausliefern'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run image:cloudflare && npm run datenbank
+
       - name: Ist der Name noch frei?
         if: inputs.aufgabe == 'ausliefern'
         env:

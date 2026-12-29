@@ -8,7 +8,7 @@
 // Bilder und Protokoll liegen danach in $PRUEF_ORDNER.
 
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createWriteStream, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,8 +47,8 @@ async function until(what, check, limit = 60_000) {
 
 // ── Aufbau ────────────────────────────────────────────────────────────────────
 
-function certificates() {
-  const dir = path.join(out, "zertifikate");
+function certificates(name = "zertifikate") {
+  const dir = path.join(out, name);
   mkdirSync(dir, { recursive: true });
   const at = (name) => path.join(dir, name);
   const openssl = (...args) => execFileSync("openssl", args, { stdio: "ignore" });
@@ -58,13 +58,11 @@ function certificates() {
   writeFileSync(at("san"), `subjectAltName=IP:${DB_HOST}`);
   openssl("x509", "-req", "-in", at("server.csr"), "-CA", at("ca.crt"), "-CAkey", at("ca.key"), "-days", "2",
     "-extfile", at("san"), "-out", at("server.crt"));
-  // Das Abbild vertraut dieser Stelle, weil die Datei beim Bauen da liegt (Dockerfile).
-  writeFileSync(path.join(home, "container/pruef-lauf.crt"), readFileSync(at("ca.crt")));
   return dir;
 }
 
-function startDatabase(certs) {
-  sh("docker", "run", "-d", "--name", "pruef-db", "-p", "5432:5432", "-v", `${certs}:/z:ro`,
+function startDatabase(certs, name = "pruef-db", port = 5432) {
+  sh("docker", "run", "-d", "--name", name, "-p", `${port}:5432`, "-v", `${certs}:/z:ro`,
     "-e", "POSTGRES_USER=tracker", "-e", `POSTGRES_PASSWORD=${DB_PASSWORD}`, "-e", "POSTGRES_DB=tracker",
     "--entrypoint", "bash", "postgres:18", "-c",
     "install -o postgres -m 600 /z/server.key /srv/server.key && install -o postgres /z/server.crt /srv/server.crt && " +
@@ -161,7 +159,10 @@ async function imageIsThere() {
 
 async function run() {
   await step("Datenbank mit Zertifikat starten", async () => {
-    startDatabase(certificates());
+    const certs = certificates();
+    // Das Abbild vertraut dieser Stelle, weil die Datei beim Bauen da liegt (Dockerfile).
+    writeFileSync(path.join(home, "container/pruef-lauf.crt"), readFileSync(path.join(certs, "ca.crt")));
+    startDatabase(certs);
     await until("Datenbank", () => {
       try {
         return sql("SELECT 1") === "1";
@@ -171,11 +172,9 @@ async function run() {
     });
   });
 
-  writeFileSync(
-    path.join(home, ".dev.vars"),
-    `DATABASE_URL="postgresql://tracker:${encodeURIComponent(DB_PASSWORD)}@${DB_HOST}:5432/tracker?sslmode=require&channel_binding=require"\n` +
-      `ADMIN_PASSWORD="${PASSWORD}"\n`
-  );
+  const address = (password, port = 5432) =>
+    `postgresql://tracker:${encodeURIComponent(password)}@${DB_HOST}:${port}/tracker?sslmode=require&channel_binding=require`;
+  writeFileSync(path.join(home, ".dev.vars"), `DATABASE_URL="${address(DB_PASSWORD)}"\nADMIN_PASSWORD="${PASSWORD}"\n`);
   await step("Worker starten, dünnes Abbild bauen", () => startWorker({ STAND: "pruefung-1" }));
 
   await step("Pförtner: von außen gesperrt, ohne dass jemand aufwacht", async () => {
@@ -210,6 +209,26 @@ async function run() {
     await page.locator('input[name="password"]').waitFor({ timeout: 300_000 });
     await shot("2-anmeldung");
     assert.equal(await page.getByText("Admin-2026!").count(), 0, "keine Beispiel-Zugangsdaten");
+  });
+
+  await step("Datenbank-Prüfung wie vor dem Ausliefern (test/database.mjs)", async () => {
+    const image = sh("docker", "inspect", "-f", "{{.Image}}", container());
+    const ask = (url) => {
+      const res = spawnSync(process.execPath, ["test/database.mjs", image], { cwd: home, encoding: "utf8", env: { ...process.env, DATABASE_URL: url } });
+      return `${res.status} ${res.stdout}${res.stderr}`;
+    };
+    const good = ask(address(DB_PASSWORD));
+    assert.match(good, /^0 /, good);
+    const wrong = ask(address("falsch"));
+    assert.match(wrong, /^1 .*Passwort stimmen nicht/s);
+    // Ein Zertifikat, für das niemand bürgt: So sähe jemand aus, der sich dazwischensetzt.
+    startDatabase(certificates("fremd"), "pruef-db-fremd", 5433);
+    await sleep(8000);
+    const foreign = ask(address(DB_PASSWORD, 5433));
+    sh("docker", "rm", "-f", "pruef-db-fremd");
+    assert.equal(foreign.match(/Zertifikat der Datenbank ist nicht in Ordnung/g)?.length, 2, foreign);
+    for (const text of [good, wrong, foreign]) assert.ok(!text.includes(DB_HOST) && !text.includes(DB_PASSWORD));
+    return good.match(/Postgres [\d.]+/)?.[0];
   });
 
   await step("Dieselbe Prüfung wie später live (test/live.mjs)", async () => {

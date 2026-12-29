@@ -15,7 +15,10 @@ export const SESSION_COOKIE = "tt_session";
  */
 export type Area = "blocked" | "asset" | "public" | "bearer" | "private";
 
-/** Innere Wege (Zeitaufgaben, Abgleich, Bot, Wandanzeige) und Unbenutztes. */
+/**
+ * Innere Wege (Zeitaufgaben, Abgleich, Bot, Wandanzeige) und Unbenutztes. /_next/image
+ * benutzt die App nicht, und Next.js 14 hat dort Lücken, die niemand mehr flickt.
+ */
 const BLOCKED = [
   "/api/cron",
   "/api/sync",

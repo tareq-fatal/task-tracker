@@ -277,11 +277,11 @@ export class Tracker extends DurableObject<Env> {
     throw new StartError("failed", `App antwortet nach ${limit / SECOND} s nicht`);
   }
 
-  private async answers(): Promise<boolean> {
+  private async answers(limit = 3 * SECOND): Promise<boolean> {
     try {
       const res = await this.box
         .getTcpPort(PORT)
-        .fetch("http://tracker/robots.txt", { signal: AbortSignal.timeout(3 * SECOND) });
+        .fetch("http://tracker/robots.txt", { signal: AbortSignal.timeout(limit) });
       await res.arrayBuffer(); // ganz lesen, sonst reißt die Verbindung für die nächste Anfrage
       return res.ok;
     } catch {
@@ -309,6 +309,10 @@ export class Tracker extends DurableObject<Env> {
     if (!this.busy && !this.booting && Date.now() >= this.until) return this.halt();
     await this.ctx.storage.setAlarm(Date.now() + this.beat);
     if (this.busy || !this.ready) return;
+    if (!(await this.answers(30 * SECOND))) {
+      console.error("Die App hängt, der nächste Zugriff startet sie neu.");
+      return this.halt();
+    }
     await this.job("exports");
     if (Date.now() - this.lastRecurring >= 5 * MINUTE) {
       this.lastRecurring = Date.now();
@@ -334,6 +338,7 @@ export class Tracker extends DurableObject<Env> {
       new Request(`http://tracker/api/cron/${name}`, {
         method: "POST",
         headers: { "x-sync-secret": this.secrets.cron },
+        signal: AbortSignal.timeout(5 * MINUTE),
       })
     );
     await res.arrayBuffer();

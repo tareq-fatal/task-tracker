@@ -63,6 +63,8 @@ for (const path of ["/api/cron/recurring", "/api/sync/planner", "/api/wall/tasks
   const res = await get(path, { method: "POST" });
   check(`${path} gibt es von außen nicht`, res.status === 404, res.status);
 }
+const image = await get("/_next/image?url=%2Flogo.svg&w=64&q=75");
+check("die Bildverkleinerung von Next.js ist zu", image.status === 404, image.status);
 const mcp = await get("/api/mcp", { method: "POST", body: "{}" });
 check("die Schnittstelle verlangt einen Schlüssel", mcp.status === 401, mcp.status);
 if (base.startsWith("https:")) {

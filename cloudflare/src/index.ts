@@ -37,6 +37,9 @@ async function answer(req: Request, url: URL, env: Env): Promise<Response> {
   if (path === null) return plain(404);
   if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n");
 
+  // Die App spricht kein WebSocket, und Next.js 14 hat genau dort eine offene Lücke.
+  if (req.headers.has("upgrade")) return plain(426);
+
   const ip = req.headers.get("cf-connecting-ip") ?? "unbekannt";
   if (!(await env.RATE_ALL.limit({ key: ip })).success) return plain(429);
 
