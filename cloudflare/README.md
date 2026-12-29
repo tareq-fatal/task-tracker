@@ -78,7 +78,8 @@ gibt. Protokolle von Worker und Container: Cloudflare → **Workers & Pages → 
 
 ## Der Weg zurück
 
-**Eine Auslieferung war schlecht:** `git revert <Commit>`, schieben, wieder ausliefern.
+**Eine Auslieferung war schlecht:** `git revert <Commit>`, schieben, wieder ausliefern. Hat sie auch die Datenbank
+umgebaut, dabei gleich die Sicherung von davor angeben (nächster Punkt).
 
 **Die Daten sind kaputt:** eine Sicherung zurückspielen.
 
@@ -86,7 +87,7 @@ gibt. Protokolle von Worker und Container: Cloudflare → **Workers & Pages → 
 gh workflow run cloudflare.yml --ref claude/cloudflare -f aufgabe=ausliefern -f sicherung=2026-12-30
 ```
 
-Gesichert wird jeden Morgen gegen 5 Uhr (Name = Datum) und vor jedem Ausliefern (`<Datum>-<Uhrzeit>-vor-dem-ausliefern`),
+Gesichert wird jeden Morgen um 5:10 Uhr, im Sommer 6:10 (Name = Datum), und vor jedem Ausliefern (`<Datum>-<Uhrzeit>-vor-dem-ausliefern`),
 aufgehoben 14 Tage. Alle Namen stehen bei Cloudflare unter **R2 → task-tracker → sicherung/**. Vor dem Zurückspielen
 wird der jetzige Inhalt noch einmal gesichert, und eingespielt wird ganz oder gar nicht.
 

@@ -45,7 +45,8 @@ async function answer(req: Request, url: URL, env: Env): Promise<Response> {
 
   if (path === "/_tracker/wake" && req.method === "POST") {
     if (!(await env.RATE_WAKE.limit({ key: ip })).success) return plain(429);
-    return Response.json(await tracker(env).wakeUp(), { headers: { "cache-control": "no-store" } });
+    const state = await tracker(env).wakeUp().catch(interrupted);
+    return Response.json(state ?? { ready: false }, { headers: { "cache-control": "no-store" } });
   }
 
   const area = areaOf(path, req.headers.get("authorization"));
@@ -62,9 +63,14 @@ async function answer(req: Request, url: URL, env: Env): Promise<Response> {
     headers: innerHeaders(req.headers, url, ip, area),
     redirect: "manual", // Weiterleitungen der App gehen an den Browser
   });
-  const res = await tracker(env).fetch(inner);
-  if (!res.headers.has("x-tracker-asleep")) return res;
+  const res = await tracker(env).fetch(inner).catch(interrupted);
+  if (res && !res.headers.has("x-tracker-asleep")) return res;
   return wantsPage(req) ? waitingPage(req.headers) : plain(503);
+}
+
+/** Beim Ausliefern lädt Cloudflare das Objekt neu, laufende Anfragen brechen dann ab. */
+function interrupted(err: unknown): undefined {
+  console.error("Tracker nicht erreicht:", err);
 }
 
 function tracker(env: Env) {

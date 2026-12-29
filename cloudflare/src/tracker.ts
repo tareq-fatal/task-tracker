@@ -50,7 +50,8 @@ const EXIT_CODES: Record<string, Reason> = { 21: "migrate", 22: "account", 23: "
 type Failure = { stand: string; reason: Reason; count: number; until: number };
 
 class StartError extends Error {
-  constructor(readonly reason: Reason, detail: string) {
+  /** @param retry Es lag vielleicht nur am Rechner, den Cloudflare zugeteilt hat. */
+  constructor(readonly reason: Reason, detail: string, readonly retry = false) {
     super(detail);
   }
 }
@@ -81,11 +82,17 @@ export class Tracker extends DurableObject<Env> {
   /** Das Objekt ist neu geladen. Läuft der Container noch, und mit welchem Stand? */
   private async resume(): Promise<void> {
     if (!this.box.running) return;
-    if (this.kv.get("running") === this.env.STAND) {
-      await this.attach();
-      this.ready = await this.answers();
+    try {
+      if (this.kv.get("running") === this.env.STAND) {
+        await this.connectStorage();
+        await this.attach();
+        this.ready = await this.answers();
+      }
+      if (!this.ready) await this.box.destroy();
+    } catch (err) {
+      console.error("Alten Container nicht übernommen:", err); // boot() räumt ihn weg
+      this.ready = false;
     }
-    if (!this.ready) await this.box.destroy();
   }
 
   // ── Anfragen ────────────────────────────────────────────────────────────────
@@ -215,8 +222,18 @@ export class Tracker extends DurableObject<Env> {
       const mode = this.kv.get("prepared") === STAND ? "app" : RESTORE ? "restore" : "prepare";
       console.log(`Start (${mode})`);
       const begin = Date.now();
-      await this.start(mode);
-      await this.untilAnswering(mode === "app" ? MINUTE : 10 * MINUTE);
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await this.start(mode);
+          await this.untilAnswering((mode === "app" ? 3 : 10) * MINUTE);
+          break;
+        } catch (err) {
+          if (attempt === 3 || (err instanceof StartError && !err.retry)) throw err;
+          console.warn(`Neuer Anlauf nach: ${err}`);
+          if (this.box.running) await this.box.destroy();
+          await scheduler.wait(attempt * 2 * SECOND);
+        }
+      }
       console.log(`wach nach ${Date.now() - begin} ms (${mode})`);
       this.kv.put("prepared", STAND);
       this.kv.delete("failure");
@@ -233,8 +250,7 @@ export class Tracker extends DurableObject<Env> {
   }
 
   private async start(mode: Mode): Promise<void> {
-    // Vor jedem Start: Die Umleitung gilt nur für den Container, der danach kommt.
-    await this.box.interceptOutboundHttp(STORAGE_HOST, this.ctx.exports.Storage({}));
+    await this.connectStorage();
     this.kv.put("running", this.env.STAND);
     const copy = `${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}-vor-dem-ausliefern`;
     this.box.start({
@@ -248,7 +264,12 @@ export class Tracker extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(Date.now() + this.beat);
   }
 
-  /** Den laufenden Container (wieder) an dieses Objekt hängen. */
+  /** Gilt für den Container, der danach startet, und für einen, der schon läuft. */
+  private connectStorage(): Promise<void> {
+    return this.box.interceptOutboundHttp(STORAGE_HOST, this.ctx.exports.Storage({}));
+  }
+
+  /** Den laufenden Container (wieder) beobachten. */
   private async attach(): Promise<void> {
     const ended = this.box.monitor().then(
       () => "beendet",
@@ -258,7 +279,6 @@ export class Tracker extends DurableObject<Env> {
     void ended.then(() => {
       if (this.ended === ended) this.ready = false;
     });
-    await this.box.interceptOutboundHttp(STORAGE_HOST, this.ctx.exports.Storage({}));
     // Nur ein Netz darunter: Schlafen legt ihn sonst alarm().
     await this.box.setInactivityTimeout(30 * MINUTE);
   }
@@ -269,8 +289,8 @@ export class Tracker extends DurableObject<Env> {
       if (await this.answers()) return;
       if (!this.box.running) {
         const why = await this.ended;
-        const code = /exit code: (\d+)/.exec(why)?.[1] ?? "";
-        throw new StartError(EXIT_CODES[code] ?? "failed", `Container endete beim Start: ${why}`);
+        const reason = EXIT_CODES[/exit code: (\d+)/.exec(why)?.[1] ?? ""];
+        throw new StartError(reason ?? "failed", `Container endete beim Start: ${why}`, !reason);
       }
       await scheduler.wait(250);
     }
