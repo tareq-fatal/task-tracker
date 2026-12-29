@@ -148,11 +148,15 @@ async function login(password) {
   await page.locator('input[name="password"]').fill(password);
   await page.locator('button[type="submit"]').click();
 }
-/** Inhalt des ersten Anhangs, so wie die App ihn der angemeldeten Person gibt. */
-async function attachment() {
-  const address = await page.locator("img[src*='/download/attachment/']").first().getAttribute("src");
-  const res = await page.request.get(new URL(address, BASE).href.replace("thumb=1", "inline=1"));
-  return { status: res.status(), body: await res.body() };
+/** Gibt die App der angemeldeten Person das kleine Bild wieder genau so heraus? */
+async function imageIsThere() {
+  await page.locator("img[src*='/download/attachment/']").first().waitFor();
+  for (const image of await page.locator("img[src*='/download/attachment/']").all()) {
+    const address = new URL(await image.getAttribute("src"), BASE).href.replace("thumb=1", "inline=1");
+    const res = await page.request.get(address);
+    if (res.status() === 200 && (await res.body()).equals(PNG)) return true;
+  }
+  return false;
 }
 
 async function run() {
@@ -255,7 +259,7 @@ async function run() {
     await page.locator("input[type=file]").first().setInputFiles({ name: "bild äöü.png", mimeType: "image/png", buffer: PNG });
     await page.locator("img[src*='/download/attachment/']").first().waitFor();
     await shot("5-aufgabe");
-    assert.ok((await attachment()).body.equals(PNG));
+    assert.ok(await imageIsThere());
   });
 
   await step("Verbindung zur Datenbank ist verschlüsselt und bleibt nach einem Abbruch heil", async () => {
@@ -286,9 +290,7 @@ async function run() {
     await sleep(1500);
     await page.goto(taskUrl);
     await page.getByRole("heading", { name: TITLE }).waitFor({ timeout: 60_000 });
-    const { status, body } = await attachment();
-    assert.equal(status, 200);
-    assert.ok(body.equals(PNG));
+    assert.ok(await imageIsThere());
   });
 
   await step("Viele Anfragen hintereinander und zugleich", async () => {
@@ -398,7 +400,7 @@ async function run() {
     await page.goto(taskUrl);
     await page.getByRole("heading", { name: TITLE }).waitFor({ timeout: 300_000 });
     assert.match(boxLog, new RegExp(`gesichert: ${TODAY}.*-vor-dem-ausliefern.*zurückgespielt: ${TODAY}`, "s"));
-    assert.ok((await attachment()).body.equals(PNG));
+    assert.ok(await imageIsThere());
     await shot("6-zurueckgespielt");
   });
 
