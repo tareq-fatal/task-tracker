@@ -9,14 +9,19 @@
 # An den Endcodes 21 bis 24 erkennt tracker.ts, woran es lag.
 set -eu
 
-if [ "$1" != app ]; then
-  node /app/cloudflare/backup.mjs save "$2" || exit 23
-  if [ "$1" = restore ]; then
-    node /app/cloudflare/backup.mjs restore "$3" || exit 24
-  fi
-  node /app/.prisma-cli/node_modules/prisma/build/index.js migrate deploy || exit 21
-  node /app/cloudflare/bootstrap-admin.cjs || exit 22
-fi
+case "$1" in
+  app) ;;
+  prepare | restore)
+    node /app/cloudflare/backup.mjs save "$2" || exit 23
+    [ "$1" = prepare ] || node /app/cloudflare/backup.mjs restore "$3" || exit 24
+    node /app/.prisma-cli/node_modules/prisma/build/index.js migrate deploy || exit 21
+    node /app/cloudflare/bootstrap-admin.cjs || exit 22
+    ;;
+  *)
+    echo "start.sh: unbekannt: $1" >&2
+    exit 2
+    ;;
+esac
 
 # Was nur zum Vorbereiten da war, bekommt die App nicht zu sehen.
 unset ADMIN_PASSWORD BACKUP_KEY PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE

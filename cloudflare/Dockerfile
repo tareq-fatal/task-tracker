@@ -14,5 +14,6 @@ RUN if ls /app/cloudflare/*.crt >/dev/null 2>&1; then \
     fi
 
 USER nextjs
-ENTRYPOINT ["/app/cloudflare/start.sh"]
-CMD ["app"]
+# Den Befehl gibt src/tracker.ts beim Start mit. Kein ENTRYPOINT, sonst stünde er doppelt da.
+ENTRYPOINT []
+CMD ["/app/cloudflare/start.sh", "app"]

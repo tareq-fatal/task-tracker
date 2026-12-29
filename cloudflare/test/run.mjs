@@ -95,10 +95,11 @@ async function stopWorker() {
   await Promise.race([gone, sleep(20_000)]);
 }
 
+const isTracker = (id) => sh("docker", "inspect", "-f", "{{json .Config.Cmd}}", id).includes("/app/cloudflare/start.sh");
 /** Der laufende Container des Trackers, "" wenn er schläft. */
 function container() {
   for (const id of sh("docker", "ps", "-q").split("\n").filter(Boolean)) {
-    if (sh("docker", "inspect", "-f", "{{json .Config.Entrypoint}}", id).includes("/app/cloudflare/start.sh")) return id;
+    if (isTracker(id)) return id;
   }
   return "";
 }
@@ -113,7 +114,7 @@ const follower = setInterval(() => {
   list.on("close", () => {
     for (const id of ids.split("\n").filter((id) => id && !followed.has(id))) {
       followed.add(id);
-      if (!sh("docker", "inspect", "-f", "{{json .Config.Entrypoint}}", id).includes("/app/cloudflare/start.sh")) continue;
+      if (!isTracker(id)) continue;
       const logs = spawn("docker", ["logs", "-f", id], { stdio: ["ignore", "pipe", "pipe"] });
       for (const stream of [logs.stdout, logs.stderr]) stream.on("data", (part) => (boxLog += `${id.slice(0, 6)} ${part}`));
     }
