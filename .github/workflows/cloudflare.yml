@@ -64,6 +64,10 @@ jobs:
       - run: npm test
       - name: Abbild des Trackers bauen
         run: npm run image
+      - name: Ausliefern als Trockenlauf
+        run: |
+          echo '{"DATABASE_URL":"erfunden","ADMIN_PASSWORD":"erfunden"}' > "$RUNNER_TEMP/geheim.json"
+          npx wrangler deploy --dry-run --secrets-file "$RUNNER_TEMP/geheim.json" --var STAND:trocken --var RESTORE:
       - name: Alles einmal benutzen
         run: npm run pruefen
         env:

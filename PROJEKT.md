@@ -1,7 +1,7 @@
 # PROJEKT — Task-Tracker
 
 Projektwissen in kurzer Form. Zu Beginn jeder Sitzung lesen, am Ende aktualisieren.
-Stand: 03.11.2026. Keine Zugangsdaten in diese Datei.
+Stand: 29.12.2026. Keine Zugangsdaten in diese Datei.
 
 ## 1. Ziel
 
@@ -35,6 +35,7 @@ angeboten (On-Prem-Paket, eigene Instanz für Objektus).
 |---|---|
 | Produktion (Coast Shield) | https://tasks.coastshield.net |
 | Objektus-Instanz (getrennt) | https://tasks.objektus.app |
+| Tareks eigene Instanz auf Cloudflare (vorbereitet, noch nicht ausgeliefert) | https://tracker.tarekfatal.com |
 | Test-Instanz | unklar (keine eigene Test-Adresse gefunden) |
 | GitHub | https://github.com/tareq-fatal/task-tracker |
 
@@ -49,12 +50,17 @@ angeboten (On-Prem-Paket, eigene Instanz für Objektus).
   `docker compose ... up -d task-tracker` neu starten. Muss eine Migration zurück: die Sicherung von vor dem Deploy
   einspielen (Pfad steht in `.github/workflows/deploy.yml`). Sicherung und Wiederherstellung: `docs/BACKUP-RESTORE.md`.
 - **Seed nie auf Produktion** im normalen Deploy — er löscht Aufgaben.
+- **Cloudflare (tracker.tarekfatal.com):** eigener Ablauf `cloudflare.yml`, Zweig `claude/cloudflare`, ausgeliefert wird
+  nur von Hand. Aufbau, Einrichten, Rückweg und Kosten: `cloudflare/README.md`. Unabhängig vom VPS, eigene leere Datenbank.
 
 ## 6. Aktueller Stand (03.11.2026)
 
 - Version v3.x, läuft auf tasks.coastshield.net; Objektus-Instanz seit 30.10. live.
 - On-Prem-Paket mit Ein-Datei-Installer und Anleitung DE/EN/AR fertig (TOF-0794/0795); geheimer Download-Link bis 16.11. (TOF-0796).
 - In Arbeit: Projektgedächtnis „Wissen“ im Tracker (TOF-0839), befüllt aus den PROJEKT.md-Dateien (TOF-0837).
+- Vorbereitet auf dem Zweig `claude/cloudflare` (29.12.2026): eigene Instanz für Tarek auf Cloudflare. Prüf-Lauf grün,
+  es fehlen nur seine drei Geheimnisse bei GitHub (`cloudflare/README.md`). Offen dabei: zweiter Faktor, Umstieg von
+  Next.js 14 auf eine gepflegte Fassung, Anschluss an claude.ai (heute nur Claude Code über `mcp/`).
 - Unklar: ob der laufende Server auf dem Stand von `main` ist — `link_tasks` und `assignee` bei `update_task`
   sind gebaut, fehlen aber in der benutzten Schnittstelle (TOF-0144, TOF-0145).
 

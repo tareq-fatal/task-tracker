@@ -6,6 +6,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Cloudflare als Zielort** — `cloudflare/`: der Tracker als Container, der schläft,
+  solange ihn niemand benutzt, dahinter Postgres bei Neon, Anhänge und verschlüsselte
+  Sicherungen in R2. Ausgeliefert wird nur von Hand (`cloudflare.yml`), ein Push startet
+  einen Prüf-Lauf mit erfundenen Daten. Siehe [cloudflare/README.md](cloudflare/README.md)
+- `UPLOAD_REMOTE_URL` — Anhänge zusätzlich in eine Ablage schreiben, für Server mit
+  flüchtiger Platte. Leer bleibt alles wie bisher
+- `NODE_IMAGE` als Bauparameter im `Dockerfile` (Voreinstellung unverändert)
 - **Projekt-Wissen (TOF-0839)** — Gedächtnis für KI-Sitzungen, anbieterunabhängig und
   on-premise-fähig (nur Postgres, keine Cloud, keine Vektor-DB): Seiten je Projekt
   (Stand, Regeln, Adressen, freie Seiten) mit Versionen, Diff und Wiederherstellen,
@@ -42,7 +49,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   scope, revocable, optionally expiring), bound to one user **and** one tenant
 - `npm run mcp:token` — mint, list and revoke those tokens from the CLI
 
+### Changed
+- Glocke, laufende Zeit und Nachladen fragen nur noch nach, solange jemand davor sitzt
+  (letzte Eingabe höchstens 5 Minuten her)
+
 ### Security
+- **Bremse gegen Passwort-Raten** — nach 5 Fehlversuchen je Benutzer und Adresse (20 je
+  Adresse, 50 je Benutzer) 15 Minuten Pause. Die Antwort verrät nicht mehr, ob es einen
+  Benutzernamen gibt
+- Ein neues Passwort beendet alle anderen offenen Anmeldungen dieser Person
+- `next` 14.2.35 und verträgliche Flicken weiterer Pakete (`npm audit fix`)
 - The MCP surface reuses the UI's guards rather than re-implementing them:
   tenant isolation (a foreign task answers `404`, never `403`), the creator/
   assignee/admin edit tiers, the admin workflow gate on status changes, and the

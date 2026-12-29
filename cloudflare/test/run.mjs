@@ -435,6 +435,9 @@ async function run() {
     sh("npx", "wrangler", "r2", "object", "get", `task-tracker/sicherung/${TODAY}.ttb`, "--local", "--jurisdiction", "eu", "--file", file);
     const text = execFileSync(process.execPath, ["container/backup.mjs", "decrypt", file], { cwd: home, env: { ...process.env, BACKUP_KEY: PASSWORD }, maxBuffer: 1e9 }).toString();
     assert.ok(text.includes(TITLE));
+    // So zählt der Ablauf bei „nachsehen“, ob eine frische Sicherung da ist.
+    const piped = execFileSync("npx", ["wrangler", "r2", "object", "get", `task-tracker/sicherung/${TODAY}.ttb`, "--local", "--jurisdiction", "eu", "--pipe"], { cwd: home, stdio: ["ignore", "pipe", "ignore"] });
+    assert.equal(piped.length, readFileSync(file).length);
     return `${Math.round(text.length / 1024)} KiB SQL`;
   });
 

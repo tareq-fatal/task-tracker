@@ -15,7 +15,7 @@ talks to **PostgreSQL** (Prisma's `datasource` provider is `postgresql`).
 | --- | --- | --- |
 | **VPS / Docker** | Low | Recommended. One container, a Postgres instance (existing or new), persistent volume for uploads. |
 | **Vercel** | Medium | Works, but the local-disk attachment upload must be swapped for object storage (Vercel Blob / S3 / R2) since Vercel's filesystem is read-only/ephemeral. |
-| **Cloudflare Pages/Workers** | High | Edge runtime has no Node `fs` — needs a real rewrite (D1 or an HTTP-reachable Postgres, R2 for uploads, `@cloudflare/next-on-pages`). Only worth it if edge hosting is a hard requirement. |
+| **Cloudflare Containers** | Low | Prepared in [`cloudflare/`](../cloudflare/README.md): the same Docker image behind a Worker, asleep when nobody uses it, Postgres at Neon, attachments and encrypted backups in R2. |
 
 ## Environment variables
 
@@ -31,6 +31,7 @@ Copy `.env.example` to `.env` (or set these directly in your host's env panel):
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | optional | Enables Web Push — see [NOTIFICATIONS.md](NOTIFICATIONS.md) |
 | `RESEND_API_KEY` | optional | Enables email notifications — see [NOTIFICATIONS.md](NOTIFICATIONS.md) |
 | `FCM_SERVER_KEY` | optional | Enables native push to the Android app — see [NOTIFICATIONS.md](NOTIFICATIONS.md) |
+| `UPLOAD_REMOTE_URL` | optional | Only for servers whose disk is not persistent: base URL of an internal object store that answers `GET`/`PUT` (e.g. `http://ablage.intern/anhaenge`). Uploads go there first, missing files are fetched back from there. Empty = local disk only |
 | `SYNC_SECRET` | optional | Required if you call `/api/sync/planner`, `/api/cron/notifications`, `/api/cron/recurring` or `/api/cron/notification-retention` from an external scheduler |
 | `AZURE_AD_CLIENT_ID` / `AZURE_AD_CLIENT_SECRET` / `AZURE_AD_TENANT_ID` | optional | MS Planner sync + Azure AD SSO — see [PLANNER-SYNC.md](PLANNER-SYNC.md) / [SSO-SETUP.md](SSO-SETUP.md) |
 | Provider-specific SSO vars (Google/GitHub/Apple client id/secret) | optional | See [SSO-SETUP.md](SSO-SETUP.md) |
@@ -85,19 +86,17 @@ Coast-Shield VPS, but the templates are reusable for any similar host.
 
 Deploy with `vercel` or by connecting the Git repo.
 
-## Option C — Cloudflare Pages / Workers
+## Option C — Cloudflare Containers
 
-Cloudflare's edge runtime cannot use Node `fs` or talk directly to a local
-Postgres socket. To ship there:
+The app is not rewritten for the edge runtime. The production image from this
+repo runs unchanged in a Cloudflare Container; a Worker in front of it is the
+only way in. Setup, deploy, way back, costs and security notes (German):
+[`cloudflare/README.md`](../cloudflare/README.md). Workflow:
+`.github/workflows/cloudflare.yml` (a push only runs the test job, deploying is
+manual).
 
-- Point Prisma at Cloudflare **D1**, or at Postgres via an HTTP-compatible
-  driver (e.g. Neon's serverless driver / Hyperdrive).
-- Replace file uploads with **R2**.
-- Build with `@cloudflare/next-on-pages` and move any Node-only code (argon2
-  native bindings included) to something edge-compatible.
-
-This is a meaningful refactor — prefer **Option A** unless edge hosting is a
-hard requirement.
+Because a container's disk does not survive sleep, attachments are written
+through to object storage when `UPLOAD_REMOTE_URL` is set (see below).
 
 ## Production checklist
 
