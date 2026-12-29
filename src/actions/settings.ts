@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { requireUser, hashPassword } from "@/lib/auth";
+import { requireUser, hashPassword, destroyOtherSessions } from "@/lib/auth";
 import { setLocaleCookie } from "@/lib/locale";
 import { settingsSchema } from "@/lib/validation";
 
@@ -30,6 +30,8 @@ export async function updateSettingsAction(
   }
 
   await prisma.user.update({ where: { id: user.id }, data });
+  // Neues Passwort: Wer sonst noch mit dem alten angemeldet ist, fliegt raus.
+  if (data.passwordHash) await destroyOtherSessions(user.id);
   setLocaleCookie(parsed.data.locale);
   revalidatePath("/settings");
   revalidatePath("/", "layout");

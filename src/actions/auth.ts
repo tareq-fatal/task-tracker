@@ -1,8 +1,10 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { createSession, destroySession, verifyPassword } from "@/lib/auth";
+import { createSession, destroySession, verifyPasswordOf } from "@/lib/auth";
+import { clientIp, createLoginThrottle } from "@/lib/login-throttle";
 import { setLocaleCookie } from "@/lib/locale";
 import { setTenantCookie } from "@/lib/tenant";
 import { isLocale, isSuperAdmin } from "@/lib/enums";
@@ -10,6 +12,8 @@ import { loginSchema } from "@/lib/validation";
 import { safeReturnUrl } from "@/lib/return-url";
 
 export type LoginState = { error?: string };
+
+const throttle = createLoginThrottle();
 
 export async function loginAction(
   _prev: LoginState,
@@ -23,14 +27,19 @@ export async function loginAction(
     return { error: "INVALID" };
   }
 
-  const { username, password } = parsed.data;
+  const username = parsed.data.username.toLowerCase();
+  const ip = clientIp(headers());
+  if (throttle.blocked(username, ip)) return { error: "THROTTLED" };
+
   const user = await prisma.user.findUnique({
-    where: { username: username.toLowerCase() },
+    where: { username },
   });
 
-  if (!user || !(await verifyPassword(user.passwordHash, password))) {
+  if (!(await verifyPasswordOf(user, parsed.data.password)) || !user) {
+    throttle.fail(username, ip);
     return { error: "INVALID" };
   }
+  throttle.clear(username, ip);
 
   // Temporarily deactivated accounts (SubAdmin feature): friendly block.
   if (user.deactivatedAt) {

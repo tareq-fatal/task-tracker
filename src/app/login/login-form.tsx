@@ -50,7 +50,11 @@ export function LoginForm({ returnUrl = "/" }: { returnUrl?: string }) {
       </div>
       {state.error && (
         <p className="text-sm font-medium text-destructive">
-          {state.error === "DEACTIVATED" ? t("login.deactivated") : t("login.error")}
+          {state.error === "DEACTIVATED"
+            ? t("login.deactivated")
+            : state.error === "THROTTLED"
+              ? t("login.throttled")
+              : t("login.error")}
         </p>
       )}
       <SubmitButton />

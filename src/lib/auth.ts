@@ -26,6 +26,20 @@ export async function verifyPassword(
   }
 }
 
+let nobody: Promise<string> | undefined;
+
+/**
+ * Passwort eines Benutzers prüfen, den es vielleicht gar nicht gibt. Auch dann wird
+ * gerechnet, sonst verrät die schnellere Antwort, welche Benutzernamen existieren.
+ */
+export async function verifyPasswordOf(
+  user: { passwordHash: string } | null,
+  password: string
+): Promise<boolean> {
+  nobody ??= hashPassword(randomBytes(16).toString("hex"));
+  return verifyPassword(user?.passwordHash ?? (await nobody), password);
+}
+
 function newToken(): string {
   return randomBytes(32).toString("hex");
 }
@@ -60,6 +74,12 @@ export async function destroySession(): Promise<void> {
   }
   cookies().delete(SESSION_COOKIE);
   cookies().delete(REVEAL_COOKIE); // TOF-0966: Anzeigemodus endet mit der Sitzung
+}
+
+/** Alle anderen Anmeldungen dieses Benutzers beenden, die eigene bleibt. */
+export async function destroyOtherSessions(userId: string): Promise<void> {
+  const token = cookies().get(SESSION_COOKIE)?.value ?? "";
+  await prisma.session.deleteMany({ where: { userId, NOT: { token } } });
 }
 
 export type SessionUser = {
