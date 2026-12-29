@@ -20,7 +20,10 @@
 # engine's TLS; libc6-compat smooths over the occasional glibc-linked prebuilt.
 # ---------------------------------------------------------------------------
 
-FROM node:20-alpine AS base
+# Andere Node-Fassung ohne Eingriff hier: --build-arg NODE_IMAGE=node:22-alpine
+# (so baut cloudflare/, weil Node 20 seit April 2026 keine Sicherheitsflicken bekommt).
+ARG NODE_IMAGE=node:20-alpine
+FROM ${NODE_IMAGE} AS base
 RUN apk add --no-cache openssl libc6-compat
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1

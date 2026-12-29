@@ -78,6 +78,11 @@ Dockerfile
 docker-compose*.yml
 infra
 
+# --- Cloudflare (eigenes, dünnes Abbild obendrauf, siehe cloudflare/Dockerfile) -
+cloudflare/node_modules
+cloudflare/.wrangler
+cloudflare/.dev.vars*
+
 # --- Editor / OS cruft -------------------------------------------------------
 .vscode
 .idea

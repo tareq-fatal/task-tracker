@@ -1,0 +1,344 @@
+// Der Prüf-Lauf: der ganze Aufbau auf einem Rechner, benutzt wie von einem Menschen.
+//
+//   docker build … -t task-tracker:basis ..     (siehe README.md)
+//   npm ci && node test/run.mjs
+//
+// Braucht Docker, openssl und Chrome. Alles darin ist erfunden: eine Wegwerf-Datenbank
+// mit eigenem Zertifikat, ein Wegwerf-Passwort, ein Speicher im Ordner .wrangler.
+// Bilder und Protokoll liegen danach in $PRUEF_ORDNER.
+
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { createWriteStream, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+
+const home = fileURLToPath(new URL("..", import.meta.url));
+const out = process.env.PRUEF_ORDNER ?? mkdtempSync(path.join(tmpdir(), "pruefung-"));
+mkdirSync(out, { recursive: true });
+const PORT = 8787;
+const BASE = `http://localhost:${PORT}`;
+const DB_HOST = "172.17.0.1"; // der Rechner selbst, aus Sicht eines Containers
+const DB_PASSWORD = "p@ss/wort?1";
+const PASSWORD = randomBytes(16).toString("hex");
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const sh = (command, ...args) => execFileSync(command, args, { cwd: home, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
+const sql = (text) => sh("docker", "exec", "pruef-db", "psql", "-U", "tracker", "-d", "tracker", "-XAtqc", text);
+
+async function step(name, work) {
+  const start = Date.now();
+  process.stdout.write(`· ${name} … `);
+  const note = await work();
+  console.log(`gut (${((Date.now() - start) / 1000).toFixed(1)} s)${note ? ` ${note}` : ""}`);
+}
+
+async function until(what, check, limit = 60_000) {
+  const end = Date.now() + limit;
+  while (Date.now() < end) {
+    const value = await check();
+    if (value) return value;
+    await sleep(500);
+  }
+  throw new Error(`Zeit abgelaufen: ${what}`);
+}
+
+// ── Aufbau ────────────────────────────────────────────────────────────────────
+
+function certificates() {
+  const dir = path.join(out, "zertifikate");
+  mkdirSync(dir, { recursive: true });
+  const at = (name) => path.join(dir, name);
+  const openssl = (...args) => execFileSync("openssl", args, { stdio: "ignore" });
+  openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=Pruef-Lauf",
+    "-addext", "basicConstraints=critical,CA:TRUE", "-keyout", at("ca.key"), "-out", at("ca.crt"));
+  openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", `/CN=${DB_HOST}`, "-keyout", at("server.key"), "-out", at("server.csr"));
+  writeFileSync(at("san"), `subjectAltName=IP:${DB_HOST}`);
+  openssl("x509", "-req", "-in", at("server.csr"), "-CA", at("ca.crt"), "-CAkey", at("ca.key"), "-days", "2",
+    "-extfile", at("san"), "-out", at("server.crt"));
+  // Das Abbild vertraut dieser Stelle, weil die Datei beim Bauen da liegt (Dockerfile).
+  writeFileSync(path.join(home, "container/pruef-lauf.crt"), readFileSync(at("ca.crt")));
+  return dir;
+}
+
+function startDatabase(certs) {
+  sh("docker", "run", "-d", "--name", "pruef-db", "-p", "5432:5432", "-v", `${certs}:/z:ro`,
+    "-e", "POSTGRES_USER=tracker", "-e", `POSTGRES_PASSWORD=${DB_PASSWORD}`, "-e", "POSTGRES_DB=tracker",
+    "--entrypoint", "bash", "postgres:17", "-c",
+    "install -o postgres -m 600 /z/server.key /srv/server.key && install -o postgres /z/server.crt /srv/server.crt && " +
+      "exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/srv/server.crt -c ssl_key_file=/srv/server.key");
+}
+
+let dev;
+let log = "";
+async function startWorker(vars) {
+  log = "";
+  const all = { HOST: `localhost:${PORT}`, JURISDICTION: "", AWAKE_MINUTES: "1", ...vars };
+  const args = ["wrangler", "dev", "--port", String(PORT), "--host", `localhost:${PORT}`, "--test-scheduled"];
+  for (const [key, value] of Object.entries(all)) args.push("--var", `${key}:${value}`);
+  dev = spawn("npx", args, { cwd: home, detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true" } });
+  const file = createWriteStream(path.join(out, `worker-${vars.STAND}.log`));
+  for (const stream of [dev.stdout, dev.stderr]) {
+    stream.on("data", (part) => {
+      log += part;
+      file.write(part);
+    });
+  }
+  await until("wrangler dev antwortet", () => fetch(`${BASE}/robots.txt`).then((r) => r.ok, () => false), 300_000);
+}
+async function stopWorker() {
+  if (!dev || dev.exitCode !== null) return;
+  const gone = new Promise((done) => dev.once("exit", done));
+  process.kill(-dev.pid, "SIGINT");
+  await Promise.race([gone, sleep(20_000)]);
+}
+
+/** Der laufende Container des Trackers, "" wenn er schläft. */
+function container() {
+  for (const id of sh("docker", "ps", "-q").split("\n").filter(Boolean)) {
+    if (sh("docker", "inspect", "-f", "{{json .Config.Entrypoint}}", id).includes("/app/cloudflare/start.sh")) return id;
+  }
+  return "";
+}
+
+const get = (address, init = {}) => fetch(BASE + address, { redirect: "manual", ...init });
+
+// ── Der Lauf ──────────────────────────────────────────────────────────────────
+
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64"
+);
+const TITLE = `Prüfung ${Date.now()}`;
+const TODAY = new Date().toISOString().slice(0, 10);
+let browser;
+let page;
+let taskUrl;
+
+async function shot(name) {
+  await page.screenshot({ path: path.join(out, `${name}.png`) });
+}
+async function login(password) {
+  await page.locator('input[name="username"]').fill("admin");
+  await page.locator('input[name="password"]').fill(password);
+  await page.locator('button[type="submit"]').click();
+}
+/** Inhalt des ersten Anhangs, so wie die App ihn der angemeldeten Person gibt. */
+async function attachment() {
+  const address = await page.locator("img[src*='/download/attachment/']").first().getAttribute("src");
+  const res = await page.request.get(new URL(address, BASE).href.replace("thumb=1", "inline=1"));
+  return { status: res.status(), body: await res.body() };
+}
+
+async function run() {
+  await step("Datenbank mit Zertifikat starten", async () => {
+    startDatabase(certificates());
+    await until("Datenbank", () => {
+      try {
+        return sql("SELECT 1") === "1";
+      } catch {
+        return false;
+      }
+    });
+  });
+
+  writeFileSync(
+    path.join(home, ".dev.vars"),
+    `DATABASE_URL="postgresql://tracker:${encodeURIComponent(DB_PASSWORD)}@${DB_HOST}:5432/tracker?sslmode=require&channel_binding=require"\n` +
+      `ADMIN_PASSWORD="${PASSWORD}"\n`
+  );
+  await step("Worker starten, dünnes Abbild bauen", () => startWorker({ STAND: "pruefung-1" }));
+
+  await step("Pförtner: von außen gesperrt, ohne dass jemand aufwacht", async () => {
+    for (const address of ["/api/cron/recurring", "/api/sync/planner", "/api/wall/tasks", "/api-docs", "/api/openapi.json", "/_next/image?url=%2Flogo.svg&w=64&q=75"]) {
+      for (const method of ["GET", "POST"]) assert.equal((await get(address, { method })).status, 404, `${method} ${address}`);
+    }
+    const start = await get("/tasks/1?x=1", { headers: { accept: "text/html" } });
+    assert.equal(start.status, 302);
+    assert.equal(start.headers.get("location"), "/login?returnUrl=%2Ftasks%2F1%3Fx%3D1");
+    assert.equal((await get("/api/mcp", { method: "POST" })).status, 401);
+    assert.equal((await get("/", { headers: { cookie: "tt_session=erfunden", accept: "text/html" } })).status, 302);
+    const robots = await get("/robots.txt");
+    assert.match(await robots.text(), /Disallow: \//);
+    assert.match(robots.headers.get("x-robots-tag"), /noindex/);
+    const waiting = await get("/login", { headers: { accept: "text/html" } });
+    assert.equal(waiting.status, 503);
+    assert.match(waiting.headers.get("content-security-policy"), /default-src 'none'/);
+    assert.equal((await get("/login")).status, 503);
+    assert.equal(container(), "", "es läuft noch kein Container");
+  });
+
+  browser = await chromium.launch({ channel: "chrome" });
+  const context = await browser.newContext({ locale: "de-DE", viewport: { width: 1280, height: 800 } });
+  page = await context.newPage();
+  const problems = [];
+  page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
+
+  await step("Erster Aufruf: Warteseite, dann die Anmeldung", async () => {
+    await page.goto(BASE);
+    await page.getByRole("heading", { name: "Der Tracker wacht auf" }).waitFor();
+    await shot("1-warteseite");
+    await page.locator('input[name="password"]').waitFor({ timeout: 300_000 });
+    await shot("2-anmeldung");
+    assert.equal(await page.getByText("Admin-2026!").count(), 0, "keine Beispiel-Zugangsdaten");
+  });
+
+  await step("Dieselbe Prüfung wie später live (test/live.mjs)", async () => {
+    const text = sh(process.execPath, "test/live.mjs", BASE, "pruefung-1");
+    assert.ok(!text.includes("SCHLECHT"), text);
+  });
+
+  await step("Falsches Passwort wird abgelehnt, nach fünf Versuchen gebremst", async () => {
+    await login("falsch");
+    await page.getByText(/falsch|Invalid/i).waitFor();
+    for (let i = 0; i < 4; i++) {
+      await login(`falsch-${i}`);
+      await page.locator('button[type="submit"]:not([disabled])').waitFor();
+    }
+    await login("falsch-6");
+    await page.getByText("Zu viele Fehlversuche").waitFor();
+    await shot("3-gebremst");
+  });
+
+  // Die Bremse sitzt im Speicher der App, ein neuer Container kennt sie nicht mehr.
+  await step("Container stirbt: Die Warteseite holt ihn zurück", async () => {
+    sh("docker", "kill", container());
+    await sleep(1500);
+    await page.goto(BASE);
+    await page.locator('input[name="password"]').waitFor({ timeout: 60_000 });
+  });
+
+  await step("Mit dem Startpasswort anmelden", async () => {
+    await login(PASSWORD);
+    await page.waitForURL(`${BASE}/`);
+    const skip = page.getByRole("button", { name: /Überspringen/ });
+    await skip.waitFor();
+    await shot("4-angemeldet");
+    await skip.click();
+    const cookie = (await context.cookies()).find((c) => c.name === "tt_session");
+    assert.ok(cookie?.httpOnly && cookie.secure && cookie.sameSite === "Lax", "sicherer Keks");
+  });
+
+  await step("Aufgabe anlegen, Bild anhängen", async () => {
+    await page.goto(`${BASE}/tasks/new`);
+    await page.locator('input[name="title"]').fill(TITLE);
+    await page.getByRole("button", { name: /Task erstellen/ }).click();
+    await page.getByRole("heading", { name: TITLE }).waitFor();
+    taskUrl = page.url();
+    await page.locator("input[type=file]").first().setInputFiles({ name: "bild äöü.png", mimeType: "image/png", buffer: PNG });
+    await page.locator("img[src*='/download/attachment/']").first().waitFor();
+    await shot("5-aufgabe");
+    assert.ok((await attachment()).body.equals(PNG));
+  });
+
+  await step("Verbindung zur Datenbank ist verschlüsselt und bleibt nach einem Abbruch heil", async () => {
+    const plainText = sql("SELECT count(*) FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE client_addr IS NOT NULL AND NOT ssl");
+    assert.equal(plainText, "0");
+    const killed = sql("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE client_addr IS NOT NULL");
+    assert.ok(Number(killed) > 0);
+    await sleep(16_000); // so lange vertraut Prisma einer ruhenden Verbindung, Neon schläft erst nach Minuten ein
+    await page.goto(taskUrl);
+    await page.getByRole("heading", { name: TITLE }).waitFor();
+    return `${killed} Verbindungen gekappt`;
+  });
+
+  await step("Schnittstelle: mit Schlüssel ja, ohne nein", async () => {
+    const raw = `tt_mcp_${randomBytes(32).toString("base64url")}`;
+    const sum = createHash("sha256").update(raw).digest("hex");
+    sql(`INSERT INTO "ApiToken" (id, name, "tokenHash", prefix, "userId", "tenantId", scopes)
+         SELECT 'pruefung', 'Prüfung', '${sum}', 'tt_mcp_x', id, "tenantId", 'read,write' FROM "User" WHERE username = 'admin'`);
+    const call = (key) =>
+      get("/api/mcp", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ op: "list_projects", params: {} }) });
+    const good = await call(raw);
+    assert.equal(good.status, 200, await good.text());
+    assert.equal((await call(`tt_mcp_${"x".repeat(43)}`)).status, 401);
+  });
+
+  await step("Neustart: Der Anhang ist noch da", async () => {
+    sh("docker", "kill", container());
+    await sleep(1500);
+    await page.goto(taskUrl);
+    await page.getByRole("heading", { name: TITLE }).waitFor({ timeout: 60_000 });
+    const { status, body } = await attachment();
+    assert.equal(status, 200);
+    assert.ok(body.equals(PNG));
+  });
+
+  await step("Speicherbedarf", async () => {
+    const id = container();
+    const read = (file) => sh("docker", "exec", id, "sh", "-c", `cat ${file} 2>/dev/null || echo 0`);
+    const peak = Number(read("/sys/fs/cgroup/memory.peak"));
+    const size = sh("docker", "image", "inspect", "-f", "{{.Size}}", sh("docker", "inspect", "-f", "{{.Image}}", id));
+    return `Spitze ${Math.round(peak / 1048576)} MiB, Abbild ${Math.round(Number(size) / 1e6)} MB, ${sh("docker", "stats", "--no-stream", "--format", "{{.MemUsage}} {{.CPUPerc}}", id)}`;
+  });
+
+  await step("Niemand da: Er schläft von selbst ein", async () => {
+    await page.goto("about:blank");
+    await until("Container schläft", () => !container(), 180_000);
+  });
+
+  await step("Täglicher Lauf weckt ihn, sichert und lässt ihn wieder schlafen", async () => {
+    const res = await get("/__scheduled?cron=10+4+*+*+*");
+    assert.equal(res.status, 200, await res.text());
+    assert.match(log, new RegExp(`gesichert: ${TODAY}`));
+    await until("Container schläft wieder", () => !container(), 30_000);
+  });
+
+  await step("Aufwachen mit bekannter Anmeldung", async () => {
+    const start = Date.now();
+    await page.goto(taskUrl);
+    await page.getByRole("heading", { name: "Der Tracker wacht auf" }).waitFor();
+    await page.getByRole("heading", { name: TITLE }).waitFor({ timeout: 60_000 });
+    return `nach ${((Date.now() - start) / 1000).toFixed(1)} s zu sehen; Container: ${log.match(/wach nach \d+ ms/g)?.join(", ")}`;
+  });
+
+  await step("Zurück zur Sicherung von heute", async () => {
+    sql(`DELETE FROM "Task"`);
+    assert.equal(sql(`SELECT count(*) FROM "Task"`), "0");
+    await stopWorker();
+    await startWorker({ STAND: "pruefung-2", RESTORE: TODAY });
+    await page.goto(taskUrl);
+    await page.getByRole("heading", { name: TITLE }).waitFor({ timeout: 300_000 });
+    assert.match(log, new RegExp(`gesichert: ${TODAY}.*-vor-dem-ausliefern`));
+    assert.match(log, new RegExp(`zurückgespielt: ${TODAY}`));
+    assert.ok((await attachment()).body.equals(PNG));
+    await shot("6-zurueckgespielt");
+  });
+
+  await step("Abmelden", async () => {
+    await page.goto(`${BASE}/logout`);
+    await page.locator('input[name="password"]').waitFor();
+    await page.goto(taskUrl);
+    await page.waitForURL(/\/login\?returnUrl=/);
+  });
+
+  await step("Sicherung auf dem eigenen Rechner öffnen", async () => {
+    const file = path.join(out, "sicherung.ttb");
+    sh("npx", "wrangler", "r2", "object", "get", `task-tracker/sicherung/${TODAY}.ttb`, "--local", "--jurisdiction", "eu", "--file", file);
+    const text = execFileSync(process.execPath, ["container/backup.mjs", "decrypt", file], { cwd: home, env: { ...process.env, BACKUP_KEY: PASSWORD }, maxBuffer: 1e9 }).toString();
+    assert.ok(text.includes(TITLE));
+    return `${Math.round(text.length / 1024)} KiB SQL`;
+  });
+
+  if (problems.length) console.log(`Meldungen im Browser:\n  ${[...new Set(problems)].join("\n  ")}`);
+}
+
+let failed = false;
+try {
+  await run();
+} catch (err) {
+  failed = true;
+  console.log("SCHLECHT");
+  console.error(err);
+  if (page) await shot("fehler").catch(() => undefined);
+  console.error(`Letzte Zeilen des Workers:\n${log.split("\n").slice(-60).join("\n")}`);
+} finally {
+  await browser?.close();
+  await stopWorker();
+  sh("docker", "rm", "-f", "pruef-db");
+  rmSync(path.join(home, "container/pruef-lauf.crt"), { force: true });
+  rmSync(path.join(home, ".dev.vars"), { force: true });
+}
+process.exit(failed ? 1 : 0);

@@ -1,0 +1,195 @@
+name: Cloudflare (tracker.tarekfatal.com)
+
+# Baut den Tracker, stellt ihn auf Tareks Cloudflare-Konto und sieht nach, ob er läuft.
+# Aufbau, Einrichten und Weg zurück: cloudflare/README.md
+#
+# AUSGELIEFERT WIRD NUR VON HAND: Actions → dieser Ablauf → „Run workflow“, oder
+#   gh workflow run cloudflare.yml --ref claude/cloudflare -f aufgabe=ausliefern
+# Ein Push startet nur den Prüf-Lauf: derselbe Aufbau auf dem Rechner von GitHub, mit
+# erfundenen Daten und ohne ein einziges Geheimnis.
+#
+# Geheimnisse (Settings → Secrets and variables → Actions → New repository secret):
+#   CLOUDFLARE_API_TOKEN   Schlüssel nur für diesen Zweck, Rechte siehe README
+#   DATABASE_URL           Adresse der Neon-Datenbank, wie Neon sie zum Kopieren anbietet
+#   ADMIN_PASSWORD         Startpasswort für „admin“ und Schlüssel der Sicherungen
+#
+# Dieses Repo ist öffentlich, also auch jedes Protokoll. Darum: keine Werte ausgeben,
+# Geheimnisse nur an die Schritte geben, die sie brauchen, und nur Bausteine von GitHub
+# selbst, auf eine feste Fassung genagelt.
+
+on:
+  workflow_dispatch:
+    inputs:
+      aufgabe:
+        description: Was soll passieren?
+        type: choice
+        options: [ausliefern, nachsehen]
+        default: ausliefern
+      sicherung:
+        description: "Nur für den Weg zurück: Name einer Sicherung, z. B. 2026-12-30. Sonst leer lassen."
+        type: string
+        required: false
+  push:
+    branches: [claude/cloudflare]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+  WRANGLER_HIDE_BANNER: "true"
+
+jobs:
+  pruefen:
+    name: Prüf-Lauf mit erfundenen Daten
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run types
+      - run: npm test
+      - name: Abbild des Trackers bauen
+        run: npm run image
+      - name: Alles einmal benutzen
+        run: npm run pruefen
+        env:
+          PRUEF_ORDNER: ${{ runner.temp }}/pruefung
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pruefung
+          path: |
+            ${{ runner.temp }}/pruefung/*.png
+            ${{ runner.temp }}/pruefung/*.log
+          retention-days: 7
+
+  live:
+    name: ${{ inputs.aufgabe == 'nachsehen' && 'Nachsehen' || 'Ausliefern' }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: cloudflare
+    env:
+      SEITE: tracker.tarekfatal.com
+      STAND: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Ist alles hinterlegt?
+        working-directory: .
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          SICHERUNG: ${{ inputs.sicherung }}
+        run: |
+          gut=ja
+          for name in CLOUDFLARE_API_TOKEN DATABASE_URL ADMIN_PASSWORD; do
+            [ -n "${!name}" ] || { echo "::error::Das Geheimnis $name fehlt."; gut=nein; }
+          done
+          if [ -n "$ADMIN_PASSWORD" ] && [ "${#ADMIN_PASSWORD}" -lt 16 ]; then
+            echo "::error::ADMIN_PASSWORD ist zu kurz, bitte mindestens 16 Zeichen."; gut=nein
+          fi
+          if ! [[ "$SICHERUNG" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}[0-9a-z-]*)?$ ]]; then
+            echo "::error::Der Name der Sicherung sieht falsch aus, erwartet etwa 2026-12-30."; gut=nein
+          fi
+          [ "$gut" = ja ]
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+
+      - name: Cloudflare-Konto finden
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          antwort=$(curl -sS -H @- https://api.cloudflare.com/client/v4/accounts <<<"Authorization: Bearer $CLOUDFLARE_API_TOKEN")
+          konten=$(jq -r '.result[]?.id' <<<"$antwort")
+          for konto in $konten; do echo "::add-mask::$konto"; done
+          if [ "$(wc -w <<<"$konten")" != 1 ]; then
+            echo "::error::Der Cloudflare-Schlüssel gehört zu $(wc -w <<<"$konten") Konten, erwartet ist genau eins. Bitte Rechte und Konto des Schlüssels prüfen."
+            exit 1
+          fi
+          echo "CLOUDFLARE_ACCOUNT_ID=$konten" >> "$GITHUB_ENV"
+
+      - name: Prüfungen ohne Netz
+        if: inputs.aufgabe == 'ausliefern'
+        run: npm run types && npm test
+
+      - name: Abbild des Trackers bauen
+        if: inputs.aufgabe == 'ausliefern'
+        run: npm run image
+
+      - name: Ist der Name noch frei?
+        if: inputs.aufgabe == 'ausliefern'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if npx wrangler deployments list --name task-tracker >/dev/null 2>&1; then
+            echo "Der Worker ist schon da, das hier ist eine Aktualisierung."
+          elif [ -n "$(dig +short "$SEITE")" ]; then
+            echo "::error::Unter $SEITE gibt es schon einen DNS-Eintrag. Er würde überschrieben, darum hier Schluss."
+            exit 1
+          fi
+
+      - name: Speicher für Anhänge und Sicherungen (R2, in der EU)
+        if: inputs.aufgabe == 'ausliefern'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          npx wrangler r2 bucket info task-tracker --jurisdiction eu >/dev/null 2>&1 ||
+            npx wrangler r2 bucket create task-tracker --jurisdiction eu ||
+            { echo "::error::Der Speicher ließ sich nicht anlegen. Ist R2 im Cloudflare-Konto eingeschaltet, und darf der Schlüssel „Workers R2 Storage: Edit“?"; exit 1; }
+
+      - name: Ausliefern
+        if: inputs.aufgabe == 'ausliefern'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          SICHERUNG: ${{ inputs.sicherung }}
+        run: |
+          umask 077
+          datei=$(mktemp)
+          trap 'rm -f "$datei"' EXIT
+          jq -n '{DATABASE_URL: env.DATABASE_URL, ADMIN_PASSWORD: env.ADMIN_PASSWORD}' > "$datei"
+          unset DATABASE_URL ADMIN_PASSWORD
+          npx wrangler deploy --secrets-file "$datei" --var "STAND:$STAND" --var "RESTORE:$SICHERUNG"
+
+      - name: Läuft er, und ist er dicht?
+        run: |
+          if [ "${{ inputs.aufgabe }}" = ausliefern ]; then
+            node test/live.mjs "https://$SEITE" "$STAND"
+          else
+            node test/live.mjs "https://$SEITE"
+          fi
+
+      - name: Gibt es eine frische Sicherung?
+        if: inputs.aufgabe == 'nachsehen'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          for tag in "$(date -u +%F)" "$(date -u -d yesterday +%F)"; do
+            groesse=$(npx wrangler r2 object get "task-tracker/sicherung/$tag.ttb" --remote --jurisdiction eu --pipe 2>/dev/null | wc -c)
+            if [ "$groesse" -gt 1000 ]; then echo "Letzte tägliche Sicherung: $tag, $groesse Byte."; exit 0; fi
+          done
+          echo "::error::Weder von heute noch von gestern gibt es eine tägliche Sicherung."
+          exit 1

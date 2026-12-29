@@ -1,0 +1,74 @@
+// Task-Tracker auf Cloudflare. Aufbau, Einrichten, Weg zurück: README.md
+//
+// Dieser Worker ist der Pförtner: Alles von außen geht durch fetch(), der Container
+// selbst hat keine öffentliche Adresse. Wer nicht angemeldet ist, kommt nur bis zur
+// Anmeldeseite.
+
+import type { Env } from "./env";
+import { areaOf, cleanPath, innerHeaders, protect, wantsPage } from "./rules";
+import { waitingPage } from "./waiting-page";
+
+export { Storage } from "./storage";
+export { Tracker } from "./tracker";
+
+/** Anmeldung und Einladung sind kleine Formulare, mehr nimmt der Pförtner nicht an. */
+const PUBLIC_BODY_MAX = 16 * 1024;
+
+export default {
+  async fetch(req, env): Promise<Response> {
+    const url = new URL(req.url);
+    if (url.protocol === "http:" && url.hostname === env.HOST) {
+      url.protocol = "https:";
+      return Response.redirect(url.href, 301);
+    }
+    const res = await answer(req, url, env);
+    const out = new Response(res.body, res);
+    protect(out.headers, url.pathname);
+    return out;
+  },
+
+  async scheduled(_controller, env): Promise<void> {
+    await tracker(env).daily();
+  },
+} satisfies ExportedHandler<Env>;
+
+async function answer(req: Request, url: URL, env: Env): Promise<Response> {
+  const path = cleanPath(url.pathname);
+  if (path === null) return plain(404);
+  if (path === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n");
+
+  const ip = req.headers.get("cf-connecting-ip") ?? "unbekannt";
+  if (!(await env.RATE_ALL.limit({ key: ip })).success) return plain(429);
+
+  if (path === "/_tracker/wake" && req.method === "POST") {
+    if (!(await env.RATE_WAKE.limit({ key: ip })).success) return plain(429);
+    return Response.json(await tracker(env).wakeUp(), { headers: { "cache-control": "no-store" } });
+  }
+
+  const area = areaOf(path, req.headers.get("authorization"));
+  if (area === "blocked") return plain(404);
+  const reading = req.method === "GET" || req.method === "HEAD";
+  if (area === "asset" && !reading) return plain(405);
+  if (area === "public" && !reading) {
+    if (!(await env.RATE_LOGIN.limit({ key: ip })).success) return plain(429);
+    const length = Number(req.headers.get("content-length") ?? NaN);
+    if (!(length <= PUBLIC_BODY_MAX)) return plain(413);
+  }
+
+  const inner = new Request(req, {
+    headers: innerHeaders(req.headers, url, ip, area),
+    redirect: "manual", // Weiterleitungen der App gehen an den Browser
+  });
+  const res = await tracker(env).fetch(inner);
+  if (!res.headers.has("x-tracker-asleep")) return res;
+  return wantsPage(req) ? waitingPage(req.headers) : plain(503);
+}
+
+function tracker(env: Env) {
+  const space = env.JURISDICTION ? env.TRACKER.jurisdiction(env.JURISDICTION as DurableObjectJurisdiction) : env.TRACKER;
+  return space.getByName("tracker");
+}
+
+function plain(status: number): Response {
+  return new Response(null, { status, headers: { "cache-control": "no-store" } });
+}

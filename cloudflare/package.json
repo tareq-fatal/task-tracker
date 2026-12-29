@@ -1,0 +1,17 @@
+{
+  "name": "task-tracker-cloudflare",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/rules.test.ts test/backup.test.mjs",
+    "types": "tsc -p .",
+    "image": "docker build --build-arg NODE_IMAGE=node:22-alpine --build-arg TT_ONPREM_IMAGE=1 --build-arg NEXT_PUBLIC_APP_URL=https://tracker.tarekfatal.com -t task-tracker:basis ..",
+    "pruefen": "node test/run.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261217.1",
+    "playwright-core": "1.61.0",
+    "typescript": "5.9.3",
+    "wrangler": "4.177.0"
+  }
+}

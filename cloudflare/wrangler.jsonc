@@ -1,0 +1,50 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "task-tracker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-15",
+
+  // Erreichbar nur unter der eigenen Adresse, nicht zusätzlich unter workers.dev.
+  "routes": [{ "pattern": "tracker.tarekfatal.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+
+  "vars": {
+    "HOST": "tracker.tarekfatal.com",
+    "JURISDICTION": "eu",
+    "AWAKE_MINUTES": "10",
+    // Setzt der Ablauf .github/workflows/cloudflare.yml bei jedem Ausliefern.
+    "STAND": "von-hand",
+    "RESTORE": ""
+  },
+  "secrets": { "required": ["DATABASE_URL", "ADMIN_PASSWORD"] },
+
+  // Der eine Container. Größe und Start bestimmt src/tracker.ts.
+  "containers": [
+    {
+      "name": "task-tracker",
+      "class_name": "Tracker",
+      "scheduling_policy": "durable_object",
+      "images": { "tracker": { "dockerfile": "Dockerfile", "build_context": ".." } },
+      "observability": { "logs": { "enabled": true } }
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "TRACKER", "class_name": "Tracker" }] },
+  "exports": { "Tracker": { "type": "durable-object", "storage": "sqlite" } },
+
+  // Anhänge und Sicherungen, in der EU gespeichert.
+  "r2_buckets": [{ "binding": "STORAGE", "bucket_name": "task-tracker", "jurisdiction": "eu" }],
+
+  // Bremsen je Besucher-Adresse und Minute.
+  "ratelimits": [
+    { "name": "RATE_ALL", "namespace_id": "7301", "simple": { "limit": 600, "period": 60 } },
+    { "name": "RATE_LOGIN", "namespace_id": "7302", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RATE_WAKE", "namespace_id": "7303", "simple": { "limit": 60, "period": 60 } }
+  ],
+
+  // Einmal am Tag um 4:10 Uhr Weltzeit (in Deutschland 5:10, im Sommer 6:10):
+  // wiederkehrende Aufgaben, Erinnerungen, Aufräumen, Sicherung.
+  "triggers": { "crons": ["10 4 * * *"] },
+
+  "observability": { "enabled": true }
+}

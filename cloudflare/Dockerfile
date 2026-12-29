@@ -1,0 +1,18 @@
+# Das Abbild des Trackers und dazu, was nur Cloudflare braucht: Startskript, Sicherung,
+# Anlegen des ersten Kontos. Grundlage ist das Dockerfile im Hauptordner, einmal vorher
+# gebaut (Befehl in README.md):
+#   docker build -t task-tracker:basis …
+FROM task-tracker:basis
+
+USER root
+# Der Client muss mindestens so neu sein wie die Datenbank (Neon: Postgres 17).
+RUN apk add --no-cache ca-certificates postgresql17-client
+COPY cloudflare/container/ deployment/task-tracker-usb/lib/bootstrap-admin.cjs /app/cloudflare/
+# Eigene Zertifizierungsstelle, nur beim Prüf-Lauf mit seiner Wegwerf-Datenbank.
+RUN if ls /app/cloudflare/*.crt >/dev/null 2>&1; then \
+      mv /app/cloudflare/*.crt /usr/local/share/ca-certificates/ && update-ca-certificates; \
+    fi
+
+USER nextjs
+ENTRYPOINT ["/app/cloudflare/start.sh"]
+CMD ["app"]
