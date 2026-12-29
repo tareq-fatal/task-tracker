@@ -241,6 +241,7 @@ async function run() {
     await skip.waitFor();
     await shot("4-angemeldet");
     await skip.click();
+    await until("Einführung gemerkt", () => sql(`SELECT count(*) FROM "User" WHERE "onboardedAt" IS NOT NULL`) === "1");
     const cookie = (await context.cookies()).find((c) => c.name === "tt_session");
     assert.ok(cookie?.httpOnly && cookie.secure && cookie.sameSite === "Lax", "sicherer Keks");
   });
