@@ -1,6 +1,6 @@
-import { writeFile } from "fs/promises";
 import path from "path";
 import { UPLOAD_ROOT } from "@/lib/upload-paths";
+import { writeUpload } from "@/lib/upload-store";
 import { isImageMime } from "@/lib/attachment-view";
 
 // Server-side preview images for image attachments.
@@ -71,7 +71,7 @@ export async function writeThumbnail(
       .webp({ quality: 72 })
       .toBuffer();
     const rel = thumbPathFor(storedPath);
-    await writeFile(path.join(UPLOAD_ROOT, path.basename(rel)), out);
+    await writeUpload(path.join(UPLOAD_ROOT, path.basename(rel)), out);
     return rel;
   } catch (err) {
     console.warn("[thumbnail] preview failed, keeping the original only:", err);

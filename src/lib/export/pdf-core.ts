@@ -1,7 +1,7 @@
 import "server-only";
-import { readFile } from "fs/promises";
 import path from "path";
 import { resolveUploadPath } from "@/lib/upload-paths";
+import { readUpload } from "@/lib/upload-store";
 import { jsPDF } from "jspdf";
 import type { Locale } from "@/lib/enums";
 import { shapeForLocale } from "./arabic";
@@ -488,7 +488,7 @@ export async function loadLogo(logoPublicPath: string | null | undefined): Promi
   try {
     const abs = resolveUploadPath(clean);
     if (!abs) return null;
-    const bytes = await readFile(abs);
+    const bytes = await readUpload(abs);
     const dataUrl = `data:image/${format === "PNG" ? "png" : "jpeg"};base64,${bytes.toString("base64")}`;
     const { w, h } = imageSize(bytes, format);
     return { dataUrl, format, w, h };

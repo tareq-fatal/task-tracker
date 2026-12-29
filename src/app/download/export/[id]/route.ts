@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { readFile } from "fs/promises";
 import path from "path";
 import { resolveUploadPath } from "@/lib/upload-paths";
+import { readUpload } from "@/lib/upload-store";
 import { prisma } from "@/lib/prisma";
 import { getActiveTenant } from "@/lib/tenant";
 import { CONTENT_TYPE } from "@/lib/export/types";
@@ -40,7 +40,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   try {
     const abs = resolveUploadPath(job.filePath);
     if (!abs) return new NextResponse("Not found", { status: 404 });
-    data = await readFile(abs);
+    data = await readUpload(abs);
   } catch {
     return new NextResponse("File missing", { status: 410 });
   }

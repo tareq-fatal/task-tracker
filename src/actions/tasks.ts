@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { mkdir, writeFile } from "fs/promises";
+import { mkdir } from "fs/promises";
 import path from "path";
 import { randomBytes } from "crypto";
 import { prisma } from "@/lib/prisma";
@@ -34,6 +34,7 @@ import { statusGateFor } from "@/lib/task-workflow-gate";
 import { columnForStatusChange } from "@/lib/scrum";
 import { detectCommentLanguage } from "@/lib/lang-detect";
 import { UPLOAD_ROOT } from "@/lib/upload-paths";
+import { writeUpload } from "@/lib/upload-store";
 import { writeThumbnail } from "@/lib/thumbnail";
 import { applyAutomations } from "@/lib/automation-run";
 import { dispatchWebhookEvent } from "@/lib/webhooks-dispatch";
@@ -1037,7 +1038,7 @@ export async function uploadAttachmentAction(
   const uploadDir = UPLOAD_ROOT;
   try {
     await mkdir(uploadDir, { recursive: true });
-    await writeFile(path.join(uploadDir, safeName), bytes);
+    await writeUpload(path.join(uploadDir, safeName), bytes);
   } catch {
     // e.g. read-only/ephemeral filesystem or missing volume — surface a clear
     // message instead of an unhandled 500 that looks like "nothing happened".
@@ -1097,7 +1098,7 @@ async function saveVoiceUpload(formData: FormData): Promise<
   const safeName = `${randomBytes(12).toString("hex")}${audioExtension(mimeType)}`;
   const uploadDir = UPLOAD_ROOT;
   await mkdir(uploadDir, { recursive: true });
-  await writeFile(path.join(uploadDir, safeName), bytes);
+  await writeUpload(path.join(uploadDir, safeName), bytes);
 
   return {
     filePath: `/uploads/${safeName}`,

@@ -1,6 +1,6 @@
-import { readFile } from "fs/promises";
 import path from "path";
 import { resolveUploadPath } from "@/lib/upload-paths";
+import { readUpload } from "@/lib/upload-store";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -29,7 +29,7 @@ export async function transcribeVoiceNote(voiceNoteId: string): Promise<void> {
 
   const abs = resolveUploadPath(note.filePath);
   if (!abs) return;
-  const bytes = await readFile(abs);
+  const bytes = await readUpload(abs);
 
   const form = new FormData();
   form.append(

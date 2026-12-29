@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { readFile } from "fs/promises";
 import path from "path";
 import { resolveUploadPath } from "@/lib/upload-paths";
+import { readUpload } from "@/lib/upload-store";
 import { prisma } from "@/lib/prisma";
 import { requireTenant } from "@/lib/tenant";
 import { isAdminRole } from "@/lib/enums";
@@ -63,7 +63,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   // is silent: the original is served instead.
   if (wantThumb && !thumbPath) {
     const orig = resolveUploadPath(att.filePath);
-    const bytes = orig ? await readFile(orig).catch(() => null) : null;
+    const bytes = orig ? await readUpload(orig).catch(() => null) : null;
     if (bytes) {
       thumbPath = await writeThumbnail(bytes, att.mimeType, att.filePath);
       if (thumbPath) {
@@ -78,13 +78,13 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
 
   // filePath is "/uploads/<hash>.<ext>" → var/uploads/<hash>.<ext>
   const abs = resolveUploadPath(useThumb ? thumbPath! : att.filePath);
-  let data = abs ? await readFile(abs).catch(() => null) : null;
+  let data = abs ? await readUpload(abs).catch(() => null) : null;
   let serveMime = useThumb ? THUMB_MIME : att.mimeType;
   // A missing preview file (e.g. volume restored without it) must not 404 the
   // attachment — fall back to the original, with the original's type.
   if (!data && useThumb) {
     const orig = resolveUploadPath(att.filePath);
-    data = orig ? await readFile(orig).catch(() => null) : null;
+    data = orig ? await readUpload(orig).catch(() => null) : null;
     serveMime = att.mimeType;
   }
   if (!data) return new NextResponse("Not found", { status: 404 });

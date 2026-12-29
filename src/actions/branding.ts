@@ -1,8 +1,9 @@
 "use server";
 
-import { mkdir, writeFile } from "fs/promises";
+import { mkdir } from "fs/promises";
 import path from "path";
 import { UPLOAD_ROOT } from "@/lib/upload-paths";
+import { writeUpload } from "@/lib/upload-store";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireTenant } from "@/lib/tenant";
@@ -71,7 +72,7 @@ export async function uploadLogoAction(_prev: BrandingState, formData: FormData)
   const dir = path.join(UPLOAD_ROOT, "tenants", tenant.slug);
   await mkdir(dir, { recursive: true });
   const bytes = Buffer.from(await file.arrayBuffer());
-  await writeFile(path.join(dir, `logo.${ext}`), bytes);
+  await writeUpload(path.join(dir, `logo.${ext}`), bytes);
   const url = `/uploads/tenants/${tenant.slug}/logo.${ext}?v=${bytes.length}`; // cache-bust on change
 
   await prisma.tenant.update({ where: { id: tenant.id }, data: { logo: url } });

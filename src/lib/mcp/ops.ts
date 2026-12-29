@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "crypto";
-import { mkdir, writeFile } from "fs/promises";
+import { mkdir } from "fs/promises";
 import path from "path";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -12,6 +12,7 @@ import { progressFromSubtasks } from "@/lib/tasks";
 import { columnForStatusChange, columnOf, isScrumColumn, statusForColumn, SCRUM_COLUMNS } from "@/lib/scrum";
 import { MAX_UPLOAD_BYTES, ALLOWED_MIME, MIME_EXTENSION } from "@/lib/validation";
 import { UPLOAD_ROOT } from "@/lib/upload-paths";
+import { writeUpload } from "@/lib/upload-store";
 import { writeThumbnail } from "@/lib/thumbnail";
 import { notifyMany } from "@/lib/notifications";
 import { notifyMentions } from "@/lib/mentions";
@@ -1113,7 +1114,7 @@ export const OPS: Record<string, McpOp> = {
       const safeName = `${randomBytes(12).toString("hex")}${ext}`;
       try {
         await mkdir(UPLOAD_ROOT, { recursive: true });
-        await writeFile(path.join(UPLOAD_ROOT, safeName), bytes);
+        await writeUpload(path.join(UPLOAD_ROOT, safeName), bytes);
       } catch {
         throw new McpError("write failed (upload volume not writable)", 500);
       }

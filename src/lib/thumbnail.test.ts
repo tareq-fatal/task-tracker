@@ -53,7 +53,7 @@ describe("attachment route: the preview sits behind the same gate", () => {
   });
 
   it("resolves every served path through the traversal-safe resolver", () => {
-    const reads = src.match(/readFile\(/g) ?? [];
+    const reads = src.match(/readUpload\(/g) ?? [];
     const resolved = src.match(/resolveUploadPath\(/g) ?? [];
     expect(reads.length).toBeGreaterThan(0);
     expect(resolved.length).toBeGreaterThanOrEqual(reads.length);

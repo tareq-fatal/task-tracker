@@ -1,8 +1,9 @@
 import "server-only";
 import { randomBytes } from "crypto";
-import { mkdir, writeFile } from "fs/promises";
+import { mkdir } from "fs/promises";
 import path from "path";
 import { UPLOAD_ROOT } from "@/lib/upload-paths";
+import { writeUpload } from "@/lib/upload-store";
 import { instanceUrl } from "@/lib/instance-url";
 import { prisma } from "@/lib/prisma";
 import { sendEmail, basicEmailTemplate, emailEnabled } from "@/lib/email";
@@ -97,7 +98,7 @@ export async function processExportJob(job: JobRow): Promise<{ ok: boolean; erro
     await mkdir(EXPORT_DIR, { recursive: true });
     const ext = EXPORT_FORMAT[params.kind as ExportKind];
     const diskName = `${job.id}.${ext}`;
-    await writeFile(path.join(EXPORT_DIR, diskName), gen.buffer);
+    await writeUpload(path.join(EXPORT_DIR, diskName), gen.buffer);
 
     await prisma.exportJob.update({
       where: { id: job.id },
