@@ -67,6 +67,7 @@ model Tenant {
   sprints       Sprint[]
   webhooks      Webhook[]
   apiTokens     ApiToken[]
+  kiVerbindungen KiVerbindung[]
   invites       Invite[] // TOF-0783 Einladungslinks
   leads         Lead[] // TOF-0782 Leads je Projekt
   wissenSeiten  WissenSeite[] // TOF-0839
@@ -198,6 +199,7 @@ model User {
   voiceNotes        VoiceNote[]
   timeEntries       TaskTimeEntry[]
   apiTokens         ApiToken[]
+  kiVerbindungen    KiVerbindung[]
   projectContexts   ProjectContext[]
   invites           Invite[] // TOF-0783
   wissenSeiten      WissenSeite[]   @relation("WissenSeiteVon") // TOF-0839
@@ -323,6 +325,46 @@ model ApiToken {
   revokedAt  DateTime? // set instead of deleting, so the audit trail survives
   revokedBy  String?
   createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@index([tenantId])
+}
+
+// Eine KI (Claude, ChatGPT), die im Namen eines Menschen mit dem Tracker arbeitet (docs/KI-VERBINDEN.md, lib/ki/dienst.ts).
+// Wie bei ApiToken steht von jedem Geheimnis nur der SHA-256-Abdruck hier. Beendete Zeilen bleiben als Nachweis.
+model KiVerbindung {
+  id       String @id @default(cuid())
+  anbieter String // lib/ki/anbieter.ts
+  scopes   String @default("read") // "read" | "read,write"
+  passwort String // Abdruck des Passwort-Hashs beim Zustimmen: ein neues Passwort beendet die Verbindung
+
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  // Einmalcode nach dem Zustimmen, gilt fünf Minuten
+  codeHash    String    @unique
+  codeBis     DateTime
+  codeZiel    String
+  codeAufgabe String
+  codeBenutzt DateTime?
+
+  // Zugriff (eine Stunde) und Erneuerung (60 Tage). „Alt“ sind die vorigen, kurz noch bekannt.
+  zugriffHash     String?   @unique
+  zugriffBis      DateTime?
+  zugriffAltHash  String?   @unique
+  zugriffAltBis   DateTime?
+  erneuernHash    String?   @unique
+  erneuernBis     DateTime?
+  erneuernAltHash String?   @unique
+  erneuertAm      DateTime?
+  salz            String?
+
+  createdAt   DateTime  @default(now())
+  zuletzt     DateTime?
+  beendetAm   DateTime?
+  beendetWeil String? // getrennt | verdacht | abgelaufen | passwort | konto | mandant
 
   @@index([userId])
   @@index([tenantId])

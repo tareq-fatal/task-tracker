@@ -5,6 +5,8 @@ im Task-Tracker arbeiten: Aufgaben anlegen und ändern, Checklisten pflegen,
 Anhänge hochladen — und vor allem **jeden Prompt automatisch in einer Aufgabe
 mitschreiben**, damit nichts verlorengeht, was nebenbei gesagt wurde.
 
+Für claude.ai, die Claude-App und ChatGPT braucht es keinen Token: [KI-VERBINDEN.md](KI-VERBINDEN.md).
+
 Kurzüberblick:
 
 ```

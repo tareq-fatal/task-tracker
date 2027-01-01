@@ -22,6 +22,7 @@ Neon, Frankfurt     R2, EU .... Anhänge und verschlüsselte Sicherungen
 | --- | --- |
 | `src/index.ts` | der Pförtner: Bremsen, Sperren, Schutz-Kopfzeilen, täglicher Lauf |
 | `src/rules.ts` | seine Regeln, ohne Netz prüfbar (`test/rules.test.ts`) |
+| `../src/lib/ki/oauth.ts` | wie sich eine KI anmeldet: Das beantwortet der Pförtner selbst, ohne jemanden zu wecken |
 | `src/tracker.ts` | weckt den Container, lässt Zeitaufgaben laufen, sichert, legt ihn schlafen |
 | `src/storage.ts` | Ablage in R2, nur aus dem Container erreichbar |
 | `src/waiting-page.ts` | die Seite „Der Tracker wacht auf“ |
@@ -66,6 +67,11 @@ von außen nach, ob er läuft und dicht ist (`test/live.mjs`). Beim ersten Start
 3. wird das Konto `admin` angelegt, falls es noch keines gibt.
 
 Ein Push auf den Zweig liefert **nichts** aus, er startet nur den Prüf-Lauf mit erfundenen Daten.
+
+## Mit Claude verbinden
+
+Nach dem ersten Anmelden im Tracker unter **Einstellungen → Mit Claude verbinden** die Adresse kopieren und bei Claude
+eintragen. Danach kennt Claude die Aufgaben in jedem Gespräch. Einzelheiten und Schutz: [docs/KI-VERBINDEN.md](../docs/KI-VERBINDEN.md).
 
 ## Nachsehen
 

@@ -49,7 +49,7 @@ test("innere Wege gibt es von außen nicht, auch nicht verkleidet", () => {
 });
 
 test("ohne Anmeldung sind nur Anmeldeseite, Einladung und Oberfläche frei", () => {
-  for (const address of ["/login", "/login?returnUrl=%2Ftasks%2F1", "/einladung/Ab-_9"]) {
+  for (const address of ["/login", "/login?returnUrl=%2Ftasks%2F1", "/einladung/Ab-_9", "/api/verbinden/token", "/api/verbinden/revoke"]) {
     assert.equal(area(address), "public", address);
   }
   for (const address of [
@@ -76,6 +76,10 @@ test("ohne Anmeldung sind nur Anmeldeseite, Einladung und Oberfläche frei", () 
     "/download/export/abc?token=geheim",
     "/uploads/0123.png",
     "/api/mcp",
+    "/mcp",
+    "/verbinden?client_id=claude",
+    "/api/verbinden/anderes",
+    "/settings/verbindungen",
     "/api/kontext.md",
     "/api/push",
     "/robots.txt",
@@ -188,4 +192,12 @@ test("alte Sicherungen gehen, die letzten drei bleiben immer", () => {
   assert.deepEqual(gone, month.slice(0, 15));
   assert.deepEqual(expiredBackups([day(1), day(2), day(3)], new Date("2027-06-01T00:00:00Z")), []);
   assert.deepEqual(expiredBackups([], new Date()), []);
+});
+
+test("eine verbundene KI kommt nur an ihre eine Adresse", () => {
+  const ki = `Bearer tt_ki_${"Ab-_".repeat(10)}xyz`;
+  assert.equal(area("/mcp", ki), "bearer");
+  assert.equal(area("/mcp", KEY), "private");
+  for (const address of ["/api/mcp", "/api/kontext.md", "/mcp/x", "/tasks/abc"]) assert.equal(area(address, ki), "private", address);
+  for (const key of [`${ki}x`, ki.slice(0, -1), `Bearer tt_kie_${"a".repeat(43)}`]) assert.equal(area("/mcp", key), "private", key);
 });

@@ -6,6 +6,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Claude oder ChatGPT mit dem eigenen Konto verbinden** — unter Einstellungen → „Mit Claude
+  verbinden“ die Adresse `/mcp` kopieren, bei der KI eintragen, zustimmen. Danach kennt sie Projekte,
+  Aufgaben und Wissen in jedem Gespräch, auch am Handy. Anmeldung mit OAuth 2.1 und PKCE, jede
+  Verbindung lässt sich sofort trennen. Neue Tabelle `KiVerbindung`. Siehe
+  [docs/KI-VERBINDEN.md](docs/KI-VERBINDEN.md)
 - **Cloudflare als Zielort** — `cloudflare/`: der Tracker als Container, der schläft,
   solange ihn niemand benutzt, dahinter Postgres bei Neon, Anhänge und verschlüsselte
   Sicherungen in R2. Ausgeliefert wird nur von Hand (`cloudflare.yml`), ein Push startet

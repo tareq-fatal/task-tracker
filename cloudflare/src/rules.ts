@@ -10,7 +10,7 @@ export const SESSION_COOKIE = "tt_session";
  *   blocked  gibt es von außen nicht (404)
  *   asset    Dateien der Oberfläche: frei, wecken aber niemanden
  *   public   Anmeldung und Einladung: frei
- *   bearer   Schnittstelle, die Anfrage bringt einen eigenen Schlüssel mit (tt_mcp_…)
+ *   bearer   Schnittstelle, die Anfrage bringt einen eigenen Schlüssel mit (tt_mcp_…, tt_ki_…)
  *   private  alles andere: nur mit einer Anmeldung, die der Pförtner kennt
  */
 export type Area = "blocked" | "asset" | "public" | "bearer" | "private";
@@ -35,10 +35,13 @@ const BLOCKED = [
 
 const ASSET =
   /^\/(?:_next\/static\/.+|icons\/[\w.-]+|uploads\/tenants\/[\w-]+\/logo\.\w+|logo\.svg|favicon\.ico|manifest\.webmanifest|sw\.js|(?:workbox|worker|swe-worker|fallback)-[\w-]+\.js)$/;
-const PUBLIC = /^\/(?:login|einladung\/[\w-]+)$/;
+/** Anmeldung eines Menschen, und der Tausch der Schlüssel einer KI: Der bringt sein eigenes Geheimnis mit. */
+const PUBLIC = /^\/(?:login|einladung\/[\w-]+|api\/verbinden\/(?:token|revoke))$/;
 const BEARER =
   /^\/api\/(?:mcp|kontext\.md|wissen\/export|projekte\/[\w-]+\/kontext\.md|aufgaben\/[\w-]+\/kommentar)$/;
 const BEARER_KEY = /^Bearer tt_mcp_[\w-]{20,}$/;
+/** Claude oder ChatGPT, verbunden über /verbinden (../../docs/KI-VERBINDEN.md). */
+const KI_KEY = /^Bearer tt_ki_[\w-]{43}$/;
 
 /**
  * Der Weg, wie ihn die App am Ende versteht. null, wenn er etwas verstecken will:
@@ -62,6 +65,7 @@ export function areaOf(path: string, authorization: string | null): Area {
   if (ASSET.test(path)) return "asset";
   if (PUBLIC.test(path)) return "public";
   if (BEARER.test(path) && BEARER_KEY.test(authorization ?? "")) return "bearer";
+  if (path === "/mcp" && KI_KEY.test(authorization ?? "")) return "bearer";
   return "private";
 }
 

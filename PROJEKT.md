@@ -1,7 +1,7 @@
 # PROJEKT — Task-Tracker
 
 Projektwissen in kurzer Form. Zu Beginn jeder Sitzung lesen, am Ende aktualisieren.
-Stand: 29.12.2026. Keine Zugangsdaten in diese Datei.
+Stand: 01.01.2027. Keine Zugangsdaten in diese Datei.
 
 ## 1. Ziel
 
@@ -60,7 +60,10 @@ angeboten (On-Prem-Paket, eigene Instanz für Objektus).
 - In Arbeit: Projektgedächtnis „Wissen“ im Tracker (TOF-0839), befüllt aus den PROJEKT.md-Dateien (TOF-0837).
 - Vorbereitet auf dem Zweig `claude/cloudflare` (29.12.2026): eigene Instanz für Tarek auf Cloudflare. Prüf-Lauf grün,
   es fehlen nur seine drei Geheimnisse bei GitHub (`cloudflare/README.md`). Offen dabei: zweiter Faktor, Umstieg von
-  Next.js 14 auf eine gepflegte Fassung, Anschluss an claude.ai (heute nur Claude Code über `mcp/`).
+  Next.js 14 auf eine gepflegte Fassung.
+- Seit 01.01.2027 auf demselben Zweig: Claude und ChatGPT lassen sich mit dem eigenen Konto verbinden
+  (`docs/KI-VERBINDEN.md`). Tarek hat am selben Tag noch einmal gebeten, den Tracker auf Cloudflare zu bringen. Datenbank
+  bleibt Neon: Bei Supabase sind im kostenlosen Tarif schon beide Plätze belegt.
 - Unklar: ob der laufende Server auf dem Stand von `main` ist — `link_tasks` und `assignee` bei `update_task`
   sind gebaut, fehlen aber in der benutzten Schnittstelle (TOF-0144, TOF-0145).
 

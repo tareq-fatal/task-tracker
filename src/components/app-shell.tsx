@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
 import {
+  Bot,
   LayoutDashboard,
   KanbanSquare,
   CalendarDays,
@@ -115,6 +116,7 @@ const ADMIN: NavItem[] = [
   { href: "/settings/branding", label: "nav.branding", icon: Palette },
   { href: "/settings/integrations", label: "nav.integrations", icon: Plug },
   { href: "/settings/kontext-token", label: "kontext.tokens", icon: KeyRound },
+  { href: "/settings/verbindungen", label: "ki.nav", icon: Bot },
   { href: "/admin/import", label: "nav.admin.import", icon: FileUp },
   { href: "/admin/bulk-import", label: "nav.admin.bulkImport", icon: FileSpreadsheet },
 ];

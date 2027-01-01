@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { getActiveTenant } from "@/lib/tenant";
 import { RetentionSetting } from "@/components/retention-setting";
@@ -20,6 +21,7 @@ import { getTelegramStatus, getNotifyAllEvents } from "@/actions/telegram";
 import { NotifyAllToggle } from "@/components/notify-all-toggle";
 import { RevealHiddenToggle } from "@/components/reveal-hidden-toggle";
 import { getRevealState } from "@/actions/hidden-projects";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { Locale } from "@/lib/enums";
 import { apkDownloadEnabled } from "@/lib/onprem";
@@ -75,6 +77,19 @@ export default async function SettingsPage() {
         </CardHeader>
         <CardContent>
           <SettingsForm locale={locale} minimal={!isAdmin} />
+        </CardContent>
+      </Card>
+
+      {/* Claude oder ChatGPT mit dem eigenen Konto verbinden — für alle (docs/KI-VERBINDEN.md) */}
+      <Card className="mb-6">
+        <CardHeader>
+          <CardTitle className="text-base">{t["ki.nav"]}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">{t["ki.pageHint"]}</p>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/settings/verbindungen">{t["ki.nav"]}</Link>
+          </Button>
         </CardContent>
       </Card>
 

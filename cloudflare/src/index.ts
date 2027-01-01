@@ -5,6 +5,7 @@
 // Anmeldeseite.
 
 import type { Env } from "./env";
+import { ohneDatenbank } from "../../src/lib/ki/oauth";
 import { areaOf, cleanPath, innerHeaders, protect, wantsPage } from "./rules";
 import { waitingPage } from "./waiting-page";
 
@@ -48,6 +49,10 @@ async function answer(req: Request, url: URL, env: Env): Promise<Response> {
     const state = await tracker(env).wakeUp().catch(interrupted);
     return Response.json(state ?? { ready: false }, { headers: { "cache-control": "no-store" } });
   }
+
+  // Wie sich eine KI anmeldet, weiß der Pförtner selbst: Dafür muss niemand aufwachen.
+  const known = ohneDatenbank(req, path, url.origin);
+  if (known) return known;
 
   const area = areaOf(path, req.headers.get("authorization"));
   if (area === "blocked") return plain(404);

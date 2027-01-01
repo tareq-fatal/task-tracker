@@ -304,6 +304,86 @@ async function run() {
     assert.equal((await call(`tt_mcp_${"x".repeat(43)}`)).status, 401);
   });
 
+  await step("Claude verbinden: den Weg finden, zustimmen, arbeiten, erneuern, trennen", async () => {
+    const back = "https://claude.ai/api/mcp/auth_callback";
+    const inside = `https://localhost:${PORT}`; // so kennt die App sich selbst; live sind beide Adressen dieselbe
+    const json = async (address, init) => {
+      const res = await get(address, init);
+      return { status: res.status, ...(await res.json()) };
+    };
+    const first = await get("/mcp", { method: "POST" });
+    assert.equal(first.status, 401);
+    const resource = await json(new URL(/resource_metadata="([^"]+)"/.exec(first.headers.get("www-authenticate"))[1]).pathname);
+    assert.equal(resource.resource, `${BASE}/mcp`);
+    const server = await json("/.well-known/oauth-authorization-server");
+    const post = (body) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const client = await json(new URL(server.registration_endpoint).pathname, post({ client_name: "Claude", redirect_uris: [back] }));
+    assert.equal(client.status, 201);
+    assert.equal((await json("/api/verbinden/register", post({ redirect_uris: ["https://boese.example/"] }))).status, 400);
+
+    // Ein Mensch stimmt zu. Was er danach bei Claude sähe, fängt der Prüf-Lauf ab.
+    const verifier = randomBytes(48).toString("base64url");
+    const ask = `${new URL(server.authorization_endpoint).pathname}?${new URLSearchParams({
+      response_type: "code", client_id: client.client_id, redirect_uri: back, state: "a/b+c=", scope: "read write", resource: `${inside}/mcp`,
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
+    })}`;
+    const stranger = await get(ask, { headers: { accept: "text/html" } });
+    assert.equal(stranger.headers.get("location"), `/login?returnUrl=${encodeURIComponent(ask)}`);
+    await page.route("https://claude.ai/**", (route) => route.fulfill({ body: "zurück bei Claude" }));
+    await page.goto(BASE + ask);
+    const yes = page.getByRole("button", { name: "Verbinden" });
+    await yes.waitFor();
+    await shot("7-claude-verbinden");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot("7-claude-verbinden-handy");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await yes.click();
+    await page.waitForURL(/^https:\/\/claude\.ai\//);
+    const answer = new URL(page.url()).searchParams;
+    assert.equal(answer.get("state"), "a/b+c=");
+
+    const token = (fields) => json("/api/verbinden/token", { method: "POST", body: new URLSearchParams({ client_id: "claude", ...fields }) });
+    const keys = await token({ grant_type: "authorization_code", code: answer.get("code"), redirect_uri: back, code_verifier: verifier, resource: `${inside}/mcp` });
+    assert.equal(keys.status, 200, JSON.stringify(keys));
+    const mcp = (key, method, params = {}) =>
+      json("/mcp", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+    const tool = async (key, name, args = {}) => {
+      const { result } = await mcp(key, "tools/call", { name, arguments: args });
+      assert.ok(result && !result.isError, JSON.stringify(result));
+      return JSON.parse(result.content[0].text);
+    };
+    assert.equal((await mcp(keys.access_token, "initialize", { protocolVersion: "2025-11-25" })).result.serverInfo.name, "task-tracker");
+    assert.ok((await mcp(keys.access_token, "tools/list")).result.tools.length > 10);
+    assert.equal((await tool(keys.access_token, "whoami")).user.username, "admin");
+    const project = await tool(keys.access_token, "create_project", { name: "Von Claude" });
+    const task = await tool(keys.access_token, "create_task", { title: "Von Claude angelegt", projectId: project.id, priority: "P1", steps: ["eins", "zwei"] });
+    await tool(keys.access_token, "update_task", { taskId: task.id, scrumColumn: "in-progress", descriptionAppend: "Läuft." });
+    await tool(keys.access_token, "wissen_schreiben", { projectId: project.id, slug: "stand", anhang: "## Heute\nVerbunden." });
+    await tool(keys.access_token, "entscheidung_hinzufuegen", { projectId: project.id, was: "Claude darf mitarbeiten", warum: "damit nichts verloren geht" });
+    assert.match(JSON.stringify(await tool(keys.access_token, "projekt_kontext", { projectId: project.id })), /Verbunden.*Claude darf mitarbeiten|Claude darf mitarbeiten.*Verbunden/s);
+    await page.goto(`${BASE}/tasks/${task.id}`);
+    await page.getByRole("heading", { name: "Von Claude angelegt" }).waitFor();
+
+    const renew = () => token({ grant_type: "refresh_token", refresh_token: keys.refresh_token });
+    const [a, b] = await Promise.all([renew(), renew()]); // zwei zugleich bekommen dieselbe Antwort
+    assert.equal(a.status, 200, JSON.stringify(a));
+    assert.deepEqual([a.access_token, a.refresh_token], [b.access_token, b.refresh_token]);
+    assert.deepEqual((await tool(a.access_token, "list_tasks", { query: "Von Claude" })).map((t) => t.id), [task.id]);
+    for (const secret of [keys.access_token, keys.refresh_token, a.access_token, a.refresh_token]) {
+      assert.equal(sql(`SELECT count(*) FROM "KiVerbindung" k WHERE k::text LIKE '%${secret}%'`), "0", "nur Abdrücke in der Datenbank");
+    }
+
+    await page.goto(`${BASE}/settings/verbindungen`);
+    await page.getByTestId("ki-verbindungen").getByText("Claude").waitFor();
+    await shot("8-verbindungen");
+    await page.getByRole("button", { name: "Trennen" }).click();
+    await page.getByText("Noch keine Verbindung").waitFor();
+    assert.equal((await mcp(a.access_token, "ping")).status, 401);
+    assert.equal((await token({ grant_type: "refresh_token", refresh_token: a.refresh_token })).status, 400);
+    sql(`DELETE FROM "Project" WHERE name = 'Von Claude'`);
+    sql(`DELETE FROM "Task" WHERE title = 'Von Claude angelegt'`);
+  });
+
   await step("Neustart: Der Anhang ist noch da", async () => {
     sh("docker", "kill", container());
     await sleep(1500);
