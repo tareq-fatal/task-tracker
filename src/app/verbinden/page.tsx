@@ -9,6 +9,7 @@ import { instanceUrl } from "@/lib/instance-url";
 import { getActiveLocale } from "@/lib/locale";
 import { ANBIETER } from "@/lib/ki/anbieter";
 import { anfrageAus, SEITE_WEG, zurueckZurKi } from "@/lib/ki/oauth";
+import { zweiFaktorPflicht } from "@/lib/zwei-faktor";
 import { I18nProvider } from "@/components/i18n-provider";
 import { Logo } from "@/components/logo";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,6 +24,7 @@ export default async function VerbindenPage({ searchParams }: { searchParams: Re
   const frage = new URLSearchParams(Object.entries(searchParams).filter((e): e is [string, string] => typeof e[1] === "string"));
   const user = await getCurrentUser();
   if (!user) redirect(`/login?returnUrl=${encodeURIComponent(`${SEITE_WEG}?${frage}`)}`);
+  if (zweiFaktorPflicht() && !user.zweiFaktor) redirect("/zwei-faktor");
 
   const hier = instanceUrl();
   const anfrage = anfrageAus(frage, hier);

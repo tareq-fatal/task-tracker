@@ -94,6 +94,7 @@ export default async function AdminUsersPage() {
                   locale: u.locale,
                   role: u.role,
                   deactivated: Boolean(u.deactivatedAt),
+                  zweiFaktor: Boolean(u.totpSeit),
                 }}
                 editable={canEditUserTarget(me.role, u.role)}
                 canReactivate={isAdmin}

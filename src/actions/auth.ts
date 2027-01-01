@@ -10,6 +10,7 @@ import { setTenantCookie } from "@/lib/tenant";
 import { isLocale, isSuperAdmin } from "@/lib/enums";
 import { loginSchema } from "@/lib/validation";
 import { safeReturnUrl } from "@/lib/return-url";
+import { codeStimmt, mitBremse } from "@/lib/zwei-faktor";
 
 export type LoginState = { error?: string };
 
@@ -39,12 +40,20 @@ export async function loginAction(
     throttle.fail(username, ip);
     return { error: "INVALID" };
   }
-  throttle.clear(username, ip);
 
   // Temporarily deactivated accounts (SubAdmin feature): friendly block.
   if (user.deactivatedAt) {
     return { error: "DEACTIVATED" };
   }
+
+  // Zweiter Faktor (docs/ZWEI-FAKTOR.md): Das Formular schickt danach alles noch einmal, mit Code.
+  if (user.totpSeit) {
+    const code = String(formData.get("code") ?? "").trim();
+    if (!code) return { error: "CODE" };
+    const fehler = await mitBremse(user.id, async () => ((await codeStimmt(user, code)) ? null : "CODE_WRONG"));
+    if (fehler) return { error: fehler === "GEBREMST" ? "THROTTLED" : fehler };
+  }
+  throttle.clear(username, ip);
 
   await createSession(user.id);
   if (isLocale(user.locale)) setLocaleCookie(user.locale);

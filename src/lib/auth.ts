@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { randomBytes } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import { hash, verify } from "@node-rs/argon2";
 import { prisma } from "./prisma";
 import { REVEAL_COOKIE } from "./project-visibility/reveal-token";
@@ -44,6 +44,12 @@ function newToken(): string {
   return randomBytes(32).toString("hex");
 }
 
+/** So steht eine Anmeldung in der Datenbank: nur ihr Abdruck. Wer die Datenbank liest, kann damit niemandes Sitzung übernehmen. */
+const sessionId = (token: string): string => createHash("sha256").update(token, "utf8").digest("hex");
+
+/** Der Abdruck der Anmeldung, mit der diese Anfrage kommt. */
+export const currentSessionId = (): string => sessionId(cookies().get(SESSION_COOKIE)?.value ?? "");
+
 /** Create a DB session row and return the token + expiry (no cookie side-effect).
  *  Used by OAuth callback route handlers that set the cookie on a NextResponse. */
 export async function createSessionToken(
@@ -51,7 +57,7 @@ export async function createSessionToken(
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = newToken();
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
-  await prisma.session.create({ data: { token, userId, expiresAt } });
+  await prisma.session.create({ data: { token: sessionId(token), userId, expiresAt } });
   return { token, expiresAt };
 }
 
@@ -68,18 +74,14 @@ export async function createSession(userId: string): Promise<void> {
 }
 
 export async function destroySession(): Promise<void> {
-  const token = cookies().get(SESSION_COOKIE)?.value;
-  if (token) {
-    await prisma.session.deleteMany({ where: { token } });
-  }
+  await prisma.session.deleteMany({ where: { token: currentSessionId() } });
   cookies().delete(SESSION_COOKIE);
   cookies().delete(REVEAL_COOKIE); // TOF-0966: Anzeigemodus endet mit der Sitzung
 }
 
 /** Alle anderen Anmeldungen dieses Benutzers beenden, die eigene bleibt. */
 export async function destroyOtherSessions(userId: string): Promise<void> {
-  const token = cookies().get(SESSION_COOKIE)?.value ?? "";
-  await prisma.session.deleteMany({ where: { userId, NOT: { token } } });
+  await prisma.session.deleteMany({ where: { userId, NOT: { token: currentSessionId() } } });
 }
 
 export type SessionUser = {
@@ -93,17 +95,17 @@ export type SessionUser = {
   hasSeenTour: boolean;
   onboardedAt: Date | null;
   mustChangePassword: boolean;
+  zweiFaktor: boolean; // docs/ZWEI-FAKTOR.md
   tenantId: string;
   tenantSlug: string;
 };
 
 /** Returns the current user or null. Also refreshes lastActiveAt. */
 export async function getCurrentUser(): Promise<SessionUser | null> {
-  const token = cookies().get(SESSION_COOKIE)?.value;
-  if (!token) return null;
+  if (!cookies().has(SESSION_COOKIE)) return null;
 
   const session = await prisma.session.findUnique({
-    where: { token },
+    where: { token: currentSessionId() },
     include: { user: { include: { tenant: true } } },
   });
 
@@ -134,6 +136,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     hasSeenTour: u.hasSeenTour,
     onboardedAt: u.onboardedAt,
     mustChangePassword: u.mustChangePassword,
+    zweiFaktor: u.totpSeit !== null,
     tenantId: u.tenantId,
     tenantSlug: u.tenant.slug,
   };

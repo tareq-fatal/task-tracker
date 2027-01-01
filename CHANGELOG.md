@@ -6,6 +6,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Zwei-Faktor-Anmeldung** — unter Einstellungen einschalten: QR-Code mit der Authenticator-App scannen, danach fragt die
+  Anmeldung nach dem Passwort auch nach dem Code. Zehn Ersatz-Codes für den Fall, dass das Handy weg ist. Mit
+  `TT_ZWEI_FAKTOR=pflicht` braucht ihn jedes Konto (so auf Cloudflare). Vier neue Spalten an `User`. Siehe
+  [docs/ZWEI-FAKTOR.md](docs/ZWEI-FAKTOR.md)
 - **Claude oder ChatGPT mit dem eigenen Konto verbinden** — unter Einstellungen → „Mit Claude
   verbinden“ die Adresse `/mcp` kopieren, bei der KI eintragen, zustimmen. Danach kennt sie Projekte,
   Aufgaben und Wissen in jedem Gespräch, auch am Handy. Anmeldung mit OAuth 2.1 und PKCE, jede
@@ -63,6 +67,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Adresse, 50 je Benutzer) 15 Minuten Pause. Die Antwort verrät nicht mehr, ob es einen
   Benutzernamen gibt
 - Ein neues Passwort beendet alle anderen offenen Anmeldungen dieser Person
+- Anmeldungen stehen nur noch als Abdruck in der Datenbank. Wer sie liest, kann damit keine Sitzung mehr übernehmen.
+  Angemeldete bleiben angemeldet (Migration `20270101170100_sitzungen_abdruck`)
 - `next` 14.2.35 und verträgliche Flicken weiterer Pakete (`npm audit fix`)
 - The MCP surface reuses the UI's guards rather than re-implementing them:
   tenant isolation (a foreign task answers `404`, never `403`), the creator/

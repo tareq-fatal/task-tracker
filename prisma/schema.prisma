@@ -158,6 +158,12 @@ model User {
   createdAt    DateTime @default(now())
   lastActiveAt DateTime @default(now())
 
+  // Zweiter Faktor (docs/ZWEI-FAKTOR.md). An, sobald totpSeit gesetzt ist; davor nur ein angefangenes Einrichten.
+  totpGeheimnis String? // verschlüsselt mit SESSION_SECRET
+  totpSeit      DateTime?
+  totpZuletzt   Int? // zuletzt benutzter Zeitabschnitt: Jeder Code gilt einmal
+  ersatzCodes   String[]  @default([]) // SHA-256-Abdrücke, jeder gilt einmal
+
   // Notification global settings
   quietHoursStart Int? // 0-23 local hour; null = off
   quietHoursEnd   Int?
@@ -284,7 +290,7 @@ model TeamMember {
 
 model Session {
   id        String   @id @default(cuid())
-  token     String   @unique
+  token     String   @unique // nur der SHA-256-Abdruck, das Original hat allein der Browser
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   expiresAt DateTime

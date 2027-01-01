@@ -98,7 +98,8 @@ describe("Anfrage", () => {
   });
 
   it("antwortet an keine fremde Adresse", () => {
-    for (const mehr of [{ redirect_uri: "https://boese.example/" }, { redirect_uri: null }, { client_id: "boese" }, { client_id: "chatgpt" }, { client_id: null }]) {
+    const falsch: Record<string, string | null>[] = [{ redirect_uri: "https://boese.example/" }, { redirect_uri: null }, { client_id: "boese" }, { client_id: "chatgpt" }, { client_id: null }];
+    for (const mehr of falsch) {
       expect(anfrageAus(frage(mehr), HIER), JSON.stringify(mehr)).toBe("fremd");
     }
   });

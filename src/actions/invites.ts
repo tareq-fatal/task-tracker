@@ -66,7 +66,7 @@ export async function redeemInviteAction(
   const invite = await prisma.invite.findUnique({
     where: { tokenHash: hashInviteToken(raw) },
     include: {
-      user: { select: { id: true, tenantId: true, deactivatedAt: true, locale: true, role: true, tenant: { select: { slug: true } } } },
+      user: { select: { id: true, tenantId: true, deactivatedAt: true, locale: true, role: true, totpSeit: true, tenant: { select: { slug: true } } } },
     },
   });
   const now = new Date();
@@ -94,6 +94,8 @@ export async function redeemInviteAction(
 
   // Whatever session this browser had (e.g. an admin testing the link) ends.
   await destroySession();
+  // Der Link ersetzt das Passwort, nicht den zweiten Faktor (docs/ZWEI-FAKTOR.md).
+  if (invite.user.totpSeit) redirect("/login");
   await createSession(invite.userId);
   if (isLocale(invite.user.locale)) setLocaleCookie(invite.user.locale);
   // Same as loginAction: remember the tenant for the login page's branding,

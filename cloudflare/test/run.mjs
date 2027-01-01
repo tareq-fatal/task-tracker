@@ -9,7 +9,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { createWriteStream, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -146,6 +146,14 @@ async function login(password) {
   await page.locator('input[name="password"]').fill(password);
   await page.locator('button[type="submit"]').click();
 }
+/** Was eine Authenticator-App zeigt, hier eigens noch einmal gerechnet. `later`: so viele halbe Minuten später. */
+function codeOf(secret, later = 0) {
+  const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+  const counter = Buffer.alloc(8);
+  counter.writeUInt32BE(Math.floor(Date.now() / 30_000) + later, 4);
+  const mac = createHmac("sha1", Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))).update(counter).digest();
+  return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1e6).padStart(6, "0");
+}
 /** Gibt die App der angemeldeten Person das kleine Bild wieder genau so heraus? */
 async function imageIsThere() {
   await page.locator("img[src*='/download/attachment/']").first().waitFor();
@@ -257,16 +265,73 @@ async function run() {
     assert.match(log, /Start \(app\)/, "nur aufwachen, nicht noch einmal vorbereiten");
   });
 
-  await step("Mit dem Startpasswort anmelden", async () => {
+  await step("Mit dem Startpasswort anmelden: Ohne zweiten Faktor geht es nicht hinein", async () => {
     await login(PASSWORD);
+    await page.waitForURL(`${BASE}/zwei-faktor`);
+    const cookie = (await context.cookies()).find((c) => c.name === "tt_session");
+    assert.ok(cookie?.httpOnly && cookie.secure && cookie.sameSite === "Lax", "sicherer Keks");
+    assert.equal(sql(`SELECT count(*) FROM "Session" WHERE token = '${cookie.value}'`), "0", "nur ein Abdruck in der Datenbank");
+    await page.goto(`${BASE}/settings`);
+    await page.waitForURL(`${BASE}/zwei-faktor`);
+  });
+
+  await step("Zweiter Faktor: einrichten, abmelden, mit Code und Ersatz-Code anmelden", async () => {
+    const read = () => page.locator("main code").innerText();
+    const secret = await read();
+    await page.reload();
+    assert.equal(await read(), secret, "neu laden ändert den QR-Code nicht");
+    await until("QR-Code ist zu sehen", () => page.locator("main img[src^='data:']").evaluate((img) => img.naturalWidth > 100));
+    await shot("4-zwei-faktor");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: path.join(out, "4-zwei-faktor-handy.png"), fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const send = async (password, code) => {
+      if (password) await page.locator('input[name="password"]').fill(password);
+      await page.locator('input[name="code"]').fill(code);
+      await page.locator('button[type="submit"]').first().click();
+    };
+    await send("falsch", codeOf(secret));
+    await page.getByText("Das Passwort stimmt nicht.").waitFor();
+    await send(PASSWORD, String((Number(codeOf(secret)) + 1) % 1e6).padStart(6, "0"));
+    await page.getByText("Der Code stimmt nicht").waitFor();
+    const used = codeOf(secret);
+    await send(PASSWORD, used);
+    const list = page.getByTestId("ersatz-codes").locator("li");
+    await list.first().waitFor();
+    const spare = await list.allInnerTexts();
+    assert.equal(new Set(spare).size, 10);
+    await shot("4-ersatz-codes");
+    for (const clear of [secret, ...spare]) assert.equal(sql(`SELECT count(*) FROM "User" u WHERE u::text LIKE '%${clear}%'`), "0", "nichts im Klartext");
+    await page.getByRole("link", { name: "Gespeichert, weiter" }).click();
+    await page.waitForURL(`${BASE}/`);
+
+    const again = async () => {
+      await page.goto(`${BASE}/logout`);
+      await page.locator('input[name="password"]').waitFor();
+      await login(PASSWORD);
+      await page.locator('input[name="code"]').waitFor();
+    };
+    await again();
+    await shot("4-anmeldung-code");
+    await send("", used);
+    await page.getByText("wurde schon benutzt").waitFor();
+    await send("", codeOf(secret, 1)); // der nächste, damit der Prüf-Lauf nicht warten muss
+    await page.waitForURL(`${BASE}/`);
+    await again();
+    await send("", spare[0].toUpperCase());
+    await page.waitForURL(`${BASE}/`);
+    assert.equal(sql(`SELECT cardinality("ersatzCodes") FROM "User" WHERE username = 'admin'`), "9");
+    await again();
+    await send("", spare[0]);
+    await page.getByText("wurde schon benutzt").waitFor();
+    await send("", spare[1]);
     await page.waitForURL(`${BASE}/`);
     const skip = page.getByRole("button", { name: /Überspringen/ });
     await skip.waitFor();
-    await shot("4-angemeldet");
+    await shot("5-angemeldet");
     await skip.click();
     await until("Einführung gemerkt", () => sql(`SELECT count(*) FROM "User" WHERE "onboardedAt" IS NOT NULL`) === "1");
-    const cookie = (await context.cookies()).find((c) => c.name === "tt_session");
-    assert.ok(cookie?.httpOnly && cookie.secure && cookie.sameSite === "Lax", "sicherer Keks");
   });
 
   await step("Aufgabe anlegen, Bild anhängen", async () => {
@@ -277,7 +342,7 @@ async function run() {
     taskUrl = page.url();
     await page.locator("input[type=file]").first().setInputFiles({ name: "bild äöü.png", mimeType: "image/png", buffer: PNG });
     await page.locator("img[src*='/download/attachment/']").first().waitFor();
-    await shot("5-aufgabe");
+    await shot("6-aufgabe");
     assert.ok(await imageIsThere());
   });
 
@@ -500,7 +565,7 @@ async function run() {
     await page.getByRole("heading", { name: TITLE }).waitFor({ timeout: 300_000 });
     assert.match(boxLog, new RegExp(`gesichert: ${TODAY}.*-vor-dem-ausliefern.*zurückgespielt: ${TODAY}`, "s"));
     assert.ok(await imageIsThere());
-    await shot("6-zurueckgespielt");
+    await shot("9-zurueckgespielt");
   });
 
   await step("Abmelden", async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { KeyRound, Pencil, UserX, UserCheck, X } from "lucide-react";
+import { KeyRound, Pencil, ShieldOff, UserX, UserCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useT } from "@/components/i18n-provider";
@@ -9,6 +9,7 @@ import {
   updateUserBasicAction,
   setUserActiveAction,
   resetUserPasswordAction,
+  resetZweiFaktorAction,
   changeUserRoleAction,
 } from "@/actions/users";
 
@@ -21,6 +22,7 @@ export type UserRow = {
   locale: string;
   role: string;
   deactivated: boolean;
+  zweiFaktor: boolean;
 };
 
 /**
@@ -96,6 +98,21 @@ export function UserAdminControls({
           }
         >
           <KeyRound className="h-4 w-4" />
+        </Button>
+      )}
+
+      {editable && user.zweiFaktor && (
+        <Button
+          variant="ghost"
+          size="icon"
+          title={t("zwei.zuruecksetzen")}
+          disabled={pending}
+          onClick={() => {
+            if (!window.confirm(t("zwei.zuruecksetzenFrage"))) return;
+            start(async () => { await resetZweiFaktorAction(user.id).catch(() => {}); });
+          }}
+        >
+          <ShieldOff className="h-4 w-4" />
         </Button>
       )}
 

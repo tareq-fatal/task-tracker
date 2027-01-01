@@ -17,6 +17,7 @@ import { resolveBranding, brandStyle } from "@/lib/branding";
 import { brandName } from "@/lib/brand";
 import { DisplayLevelBanner } from "@/components/display-level";
 import { getTenantDisplayLevel } from "@/lib/project-visibility/service";
+import { zweiFaktorPflicht } from "@/lib/zwei-faktor";
 
 export default async function AppLayout({
   children,
@@ -26,6 +27,7 @@ export default async function AppLayout({
   const ctx = await getActiveTenant();
   if (!ctx) redirect("/login");
   const { user, tenant } = ctx;
+  if (zweiFaktorPflicht() && !user.zweiFaktor) redirect("/zwei-faktor");
 
   Sentry.setUser({ id: user.id, username: user.username });
   Sentry.setTag("tenantId", user.tenantId);

@@ -80,6 +80,19 @@ export default async function SettingsPage() {
         </CardContent>
       </Card>
 
+      {/* Zweiter Faktor — für alle (docs/ZWEI-FAKTOR.md) */}
+      <Card className="mb-6">
+        <CardHeader>
+          <CardTitle className="text-base">{t["zwei.titel"]}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">{t["zwei.warum"]}</p>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/zwei-faktor">{t[user.zweiFaktor ? "zwei.verwalten" : "zwei.an"]}</Link>
+          </Button>
+        </CardContent>
+      </Card>
+
       {/* Claude oder ChatGPT mit dem eigenen Konto verbinden — für alle (docs/KI-VERBINDEN.md) */}
       <Card className="mb-6">
         <CardHeader>

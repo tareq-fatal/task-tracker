@@ -22,12 +22,14 @@ function SubmitButton() {
 export function LoginForm({ returnUrl = "/" }: { returnUrl?: string }) {
   const { t } = useT();
   const [state, formAction] = useFormState<LoginState, FormData>(loginAction, {});
+  // Passwort stimmt, jetzt fehlt der Code. Benutzer und Passwort bleiben im Formular stehen und gehen noch einmal mit.
+  const needsCode = state.error === "CODE" || state.error === "CODE_WRONG";
 
   return (
     <form action={formAction} className="space-y-4">
       {/* Deep-link target (Telegram/push) — server-side sanitized again. */}
       <input type="hidden" name="returnUrl" value={returnUrl} />
-      <div className="space-y-2">
+      <div className={needsCode ? "hidden" : "space-y-2"}>
         <Label htmlFor="username">{t("login.username")}</Label>
         <Input
           id="username"
@@ -37,7 +39,7 @@ export function LoginForm({ returnUrl = "/" }: { returnUrl?: string }) {
           required
         />
       </div>
-      <div className="space-y-2">
+      <div className={needsCode ? "hidden" : "space-y-2"}>
         <Label htmlFor="password">{t("login.password")}</Label>
         <Input
           id="password"
@@ -48,13 +50,31 @@ export function LoginForm({ returnUrl = "/" }: { returnUrl?: string }) {
           placeholder="••••••••"
         />
       </div>
-      {state.error && (
+      {needsCode && (
+        <div className="space-y-2">
+          <Label htmlFor="code">{t("zwei.code")}</Label>
+          <Input
+            id="code"
+            name="code"
+            dir="ltr"
+            autoComplete="one-time-code"
+            autoCapitalize="none"
+            autoFocus
+            required
+            className="text-center text-lg tracking-widest"
+          />
+          <p className="text-xs text-muted-foreground">{t("zwei.codeHint")}</p>
+        </div>
+      )}
+      {state.error && state.error !== "CODE" && (
         <p className="text-sm font-medium text-destructive">
           {state.error === "DEACTIVATED"
             ? t("login.deactivated")
             : state.error === "THROTTLED"
               ? t("login.throttled")
-              : t("login.error")}
+              : state.error === "CODE_WRONG"
+                ? t("zwei.falsch")
+                : t("login.error")}
         </p>
       )}
       <SubmitButton />

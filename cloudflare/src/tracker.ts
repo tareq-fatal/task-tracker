@@ -407,6 +407,7 @@ export class Tracker extends DurableObject<Env> {
       // Node trennt ruhende Verbindungen sonst nach 5 Sekunden, genau wie die Gegenseite.
       KEEP_ALIVE_TIMEOUT: "65000",
       TT_ONPREM: "1", // kein Verweis auf die Android-App, die zu einem anderen Server gehört
+      TT_ZWEI_FAKTOR: "pflicht", // jedes Konto, ../../docs/ZWEI-FAKTOR.md
     };
   }
 

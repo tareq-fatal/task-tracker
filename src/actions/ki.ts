@@ -7,6 +7,7 @@ import { instanceUrl } from "@/lib/instance-url";
 import { getActiveLocale } from "@/lib/locale";
 import { erlauben, trennen } from "@/lib/ki/dienst";
 import { anfrageAus, zurueckZurKi } from "@/lib/ki/oauth";
+import { zweiFaktorPflicht } from "@/lib/zwei-faktor";
 
 export type KiStand = { ziel?: string; fehler?: string };
 
@@ -14,6 +15,7 @@ export type KiStand = { ziel?: string; fehler?: string };
 export async function erlaubeKiAction(_vorher: KiStand, form: FormData): Promise<KiStand> {
   const user = await requireUser();
   const t = getDictionary(getActiveLocale());
+  if (zweiFaktorPflicht() && !user.zweiFaktor) return { ziel: "/zwei-faktor" };
   const anfrage = anfrageAus(new URLSearchParams(String(form.get("anfrage") ?? "")), instanceUrl());
   if (anfrage === "fremd") return { fehler: t["ki.foreign"] };
   if ("zurueck" in anfrage) return { ziel: anfrage.zurueck };

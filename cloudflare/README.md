@@ -68,9 +68,15 @@ von außen nach, ob er läuft und dicht ist (`test/live.mjs`). Beim ersten Start
 
 Ein Push auf den Zweig liefert **nichts** aus, er startet nur den Prüf-Lauf mit erfundenen Daten.
 
+## Das erste Mal anmelden
+
+Benutzer `admin` mit dem Startpasswort. Der Tracker verlangt dann sofort einen zweiten Faktor: QR-Code mit der
+Authenticator-App scannen, die sechs Ziffern eingeben, die zehn Ersatz-Codes im Passwort-Manager speichern. Ohne ihn geht
+es für kein Konto weiter. Handy verloren: [docs/ZWEI-FAKTOR.md](../docs/ZWEI-FAKTOR.md).
+
 ## Mit Claude verbinden
 
-Nach dem ersten Anmelden im Tracker unter **Einstellungen → Mit Claude verbinden** die Adresse kopieren und bei Claude
+Danach im Tracker unter **Einstellungen → Mit Claude verbinden** die Adresse kopieren und bei Claude
 eintragen. Danach kennt Claude die Aufgaben in jedem Gespräch. Einzelheiten und Schutz: [docs/KI-VERBINDEN.md](../docs/KI-VERBINDEN.md).
 
 ## Nachsehen
@@ -125,8 +131,10 @@ es rund 3,40 $ im Monat. Neon ist kostenlos bis 1 GB Daten und 100 Rechenstunden
 
 - **Wer nicht angemeldet ist, kommt nur bis zur Anmeldeseite.** Der Pförtner merkt sich jede Anmeldung, die er hat
   entstehen sehen (als Prüfsumme). Ein erfundener Keks erreicht die App nie. Danach prüft die App noch einmal selbst.
+- **Passwort und zweiter Faktor, für jedes Konto.** Das Geheimnis dazu liegt verschlüsselt in der Datenbank, von
+  Anmeldungen und Ersatz-Codes steht dort nur ein Abdruck. Wer allein die Datenbank hat, kann sich damit nicht anmelden.
 - Keine Selbst-Anmeldung, keine Beispielkonten, keine Zugangsdaten auf der Anmeldeseite.
-- Bremse gegen Passwort-Raten: 5 Fehlversuche, dann 15 Minuten Pause, dazu eine Bremse je Adresse am Rand.
+- Bremse gegen Raten, für Passwort und Code: 5 Fehlversuche, dann 15 Minuten Pause, dazu eine Bremse je Adresse am Rand.
 - Zeitaufgaben, Abgleich, Bot, Wandanzeige und API-Beschreibung gibt es von außen nicht (404). Der Container hat keine
   öffentliche Adresse.
 - Verbindung zur Datenbank nur verschlüsselt und nur mit geprüftem Zertifikat.
@@ -137,8 +145,6 @@ es rund 3,40 $ im Monat. Neon ist kostenlos bis 1 GB Daten und 100 Rechenstunden
 
 Offen:
 
-- **Kein zweiter Faktor.** Der Tracker kennt nur Benutzername und Passwort. Am einfachsten davor: Cloudflare Access
-  (für bis zu 50 Personen kostenlos), dann fragt Cloudflare vor der Anmeldeseite nach einem Code per E-Mail.
 - **Next.js 14 wird nicht mehr gepflegt** und hat bekannte Lücken. Die gefährlichen Stellen (Bildverkleinerung,
   WebSocket) sperrt der Pförtner ganz, alles hinter der Anmeldung ist für Fremde zu. Übrig bleibt, dass jemand den
   Tracker mit präparierten Anfragen vorübergehend lahmlegen könnte. Der Umstieg auf eine gepflegte Fassung ist ein

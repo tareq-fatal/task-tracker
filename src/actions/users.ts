@@ -10,6 +10,7 @@ import { can, canEditUserTarget, assignableRoles } from "@/lib/roles";
 import { userSchema } from "@/lib/validation";
 import { issueInvite } from "@/lib/invite-server";
 import { unusablePasswordSecret } from "@/lib/invite";
+import { ausschalten } from "@/lib/zwei-faktor";
 
 // inviteLink: TOF-0783 (Tarek 28.10.2026) — shown once, like tempPassword.
 export type UserFormState = { error?: string; tempPassword?: string; inviteLink?: string; createdUsername?: string };
@@ -187,6 +188,14 @@ export async function resetUserPasswordAction(
   await prisma.session.deleteMany({ where: { userId } }).catch(() => {});
   revalidatePath("/admin/users");
   return { tempPassword };
+}
+
+/** Handy und Ersatz-Codes weg: Der zweite Faktor kommt ab, und alle Anmeldungen enden (docs/ZWEI-FAKTOR.md). */
+export async function resetZweiFaktorAction(userId: string): Promise<void> {
+  await assertUserTarget(userId);
+  await ausschalten(userId);
+  await prisma.session.deleteMany({ where: { userId } });
+  revalidatePath("/admin/users");
 }
 
 /** Change a user's role — admin-level only, within assignableRoles. */
