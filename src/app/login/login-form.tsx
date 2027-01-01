@@ -19,10 +19,13 @@ function SubmitButton() {
   );
 }
 
-/** Kommt keine Antwort oder bremst schon der Pförtner davor, zeigte Next.js sonst nur eine leere Fehlerseite. */
+/**
+ * Ohne Netz wirft Next.js hier, und bremst schon ein Server davor (429), kommt `undefined` zurück. Beides endete sonst auf
+ * einer leeren Fehlerseite.
+ */
 async function login(prev: LoginState, form: FormData): Promise<LoginState> {
   try {
-    return await loginAction(prev, form);
+    return (await loginAction(prev, form)) ?? { error: "RETRY" };
   } catch (err) {
     if (String((err as { digest?: unknown })?.digest).startsWith("NEXT_")) throw err; // die Weiterleitung nach dem Anmelden
     return { error: "RETRY" };
