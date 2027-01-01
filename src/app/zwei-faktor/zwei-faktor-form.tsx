@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useFormState, useFormStatus } from "react-dom";
 import { zweiFaktorAnAction, zweiFaktorAusAction, type ZweiFaktorStand } from "@/actions/zwei-faktor";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,7 @@ export function ZweiFaktorForm({ pflicht, username, neu, an }: { pflicht: boolea
   const { t } = useT();
   const [stand, anschalten] = useFormState<ZweiFaktorStand, FormData>(zweiFaktorAnAction, {});
   const [ausStand, ausschalten] = useFormState<ZweiFaktorStand, FormData>(zweiFaktorAusAction, {});
+  const [kopiert, setKopiert] = useState(false);
 
   if (stand.codes) {
     return (
@@ -53,9 +55,9 @@ export function ZweiFaktorForm({ pflicht, username, neu, an }: { pflicht: boolea
           variant="outline"
           size="lg"
           className="w-full"
-          onClick={() => void navigator.clipboard?.writeText(stand.codes!.join("\n")).catch(() => {})}
+          onClick={() => void navigator.clipboard?.writeText(stand.codes!.join("\n")).then(() => setKopiert(true), () => {})}
         >
-          {t("invite.copy")}
+          {t(kopiert ? "invite.copied" : "invite.copy")}
         </Button>
         <Button asChild size="lg" className="w-full">
           <a href="/">{t("zwei.weiter")}</a>

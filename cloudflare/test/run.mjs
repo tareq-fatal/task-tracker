@@ -254,6 +254,12 @@ async function run() {
     await login("falsch-6");
     await page.getByText("Zu viele Fehlversuche").waitFor();
     await shot("3-gebremst");
+    // Ab dem elften Versuch in einer Minute bremst schon der Pförtner.
+    for (let i = 0; i < 5; i++) {
+      await login("falsch-7");
+      await page.locator('button[type="submit"]:not([disabled])').waitFor();
+    }
+    await page.getByText("Das hat gerade nicht geklappt").waitFor();
   });
 
   // Die Bremse sitzt im Speicher der App, ein neuer Container kennt sie nicht mehr.
@@ -266,6 +272,7 @@ async function run() {
   });
 
   await step("Mit dem Startpasswort anmelden: Ohne zweiten Faktor geht es nicht hinein", async () => {
+    await sleep(61_000); // die Bremse des Pförtners zählt je Minute
     await login(PASSWORD);
     await page.waitForURL(`${BASE}/zwei-faktor`);
     const cookie = (await context.cookies()).find((c) => c.name === "tt_session");

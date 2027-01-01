@@ -19,9 +19,19 @@ function SubmitButton() {
   );
 }
 
+/** Kommt keine Antwort oder bremst schon der Pförtner davor, zeigte Next.js sonst nur eine leere Fehlerseite. */
+async function login(prev: LoginState, form: FormData): Promise<LoginState> {
+  try {
+    return await loginAction(prev, form);
+  } catch (err) {
+    if (String((err as { digest?: unknown })?.digest).startsWith("NEXT_")) throw err; // die Weiterleitung nach dem Anmelden
+    return { error: "RETRY" };
+  }
+}
+
 export function LoginForm({ returnUrl = "/" }: { returnUrl?: string }) {
   const { t } = useT();
-  const [state, formAction] = useFormState<LoginState, FormData>(loginAction, {});
+  const [state, formAction] = useFormState<LoginState, FormData>(login, {});
   // Passwort stimmt, jetzt fehlt der Code. Benutzer und Passwort bleiben im Formular stehen und gehen noch einmal mit.
   const needsCode = state.error === "CODE" || state.error === "CODE_WRONG";
 
@@ -72,9 +82,11 @@ export function LoginForm({ returnUrl = "/" }: { returnUrl?: string }) {
             ? t("login.deactivated")
             : state.error === "THROTTLED"
               ? t("login.throttled")
-              : state.error === "CODE_WRONG"
-                ? t("zwei.falsch")
-                : t("login.error")}
+              : state.error === "RETRY"
+                ? t("login.retry")
+                : state.error === "CODE_WRONG"
+                  ? t("zwei.falsch")
+                  : t("login.error")}
         </p>
       )}
       <SubmitButton />
