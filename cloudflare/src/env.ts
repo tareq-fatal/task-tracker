@@ -6,6 +6,7 @@ export interface Env {
   STORAGE: R2Bucket;
   RATE_ALL: RateLimit;
   RATE_LOGIN: RateLimit;
+  RATE_TOKEN: RateLimit;
   RATE_WAKE: RateLimit;
 
   /** Adresse der Seite, ohne https:// */

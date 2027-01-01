@@ -39,7 +39,8 @@
   "ratelimits": [
     { "name": "RATE_ALL", "namespace_id": "7301", "simple": { "limit": 600, "period": 60 } },
     { "name": "RATE_LOGIN", "namespace_id": "7302", "simple": { "limit": 10, "period": 60 } },
-    { "name": "RATE_WAKE", "namespace_id": "7303", "simple": { "limit": 60, "period": 60 } }
+    { "name": "RATE_WAKE", "namespace_id": "7303", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RATE_TOKEN", "namespace_id": "7304", "simple": { "limit": 30, "period": 60 } }
   ],
 
   // Einmal am Tag um 4:10 Uhr Weltzeit (in Deutschland 5:10, im Sommer 6:10):

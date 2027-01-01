@@ -59,7 +59,9 @@ async function answer(req: Request, url: URL, env: Env): Promise<Response> {
   const reading = req.method === "GET" || req.method === "HEAD";
   if (area === "asset" && !reading) return plain(405);
   if (area === "public" && !reading) {
-    if (!(await env.RATE_LOGIN.limit({ key: ip })).success) return plain(429);
+    // Eine KI, die ihre Schlüssel erneuert, soll keinen Menschen beim Anmelden bremsen, und umgekehrt.
+    const limit = path.startsWith("/api/verbinden/") ? env.RATE_TOKEN : env.RATE_LOGIN;
+    if (!(await limit.limit({ key: ip })).success) return plain(429);
     const length = Number(req.headers.get("content-length") ?? NaN);
     if (!(length <= PUBLIC_BODY_MAX)) return plain(413);
   }
