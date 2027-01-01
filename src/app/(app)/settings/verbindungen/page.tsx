@@ -36,9 +36,11 @@ export default async function VerbindungenPage() {
             </li>
             <li>
               {t["ki.step2"]}
-              <Button asChild variant="outline" size="sm" className="mt-2 block w-fit">
-                <a href="https://claude.ai/plugins" target="_blank" rel="noreferrer">{t["ki.open"]}</a>
-              </Button>
+              <div className="mt-2">
+                <Button asChild variant="outline" size="sm">
+                  <a href="https://claude.ai/plugins" target="_blank" rel="noreferrer">{t["ki.open"]}</a>
+                </Button>
+              </div>
             </li>
             <li>{t["ki.step3"]}</li>
           </ol>
